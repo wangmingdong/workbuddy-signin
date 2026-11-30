@@ -9497,10 +9497,13 @@ def run_daily_all(scope=None):
     if scope == "auto":
         order = [(k, l) for (k, l) in order if k in AUTO_RUN]
     results = []
+    qf_ran = False
     for key, label in order:
         if not platform_enabled(key):
             print("[%s] 已在设置中停用，跳过" % label)
             continue
+        if key == "qianfan":
+            qf_ran = True
         try:
             card = run_checkin_for(key)
             checked = bool(card.get("checked"))
@@ -9514,6 +9517,25 @@ def run_daily_all(scope=None):
         except Exception as e:
             results.append({"label": label, "s": "fail", "note": str(e)})
             print("[%s] 失败: %s" % (label, e))
+    # 百度搭子「好运充能站」每日抽奖：紧跟千帆签到，先完成任务产抽奖次数，再抽完剩余。
+    # 幂等（已完成的任务 / 已抽完的次数不会重复），失败不影响整体签到。
+    # 只配了千帆服务的环境才跑（本机 exe 未配 QF_BASE 时静默跳过，不产生假失败推送）。
+    if qf_ran and QIANFAN_TOKEN and QIANFAN_BASE:
+        try:
+            qcard = run_qf_daily()
+            sm = qcard.get("run_summary") or {}
+            dr = run_qf_draw()
+            n = int(dr.get("drawn") or 0)
+            prizes = [str(x) for x in (dr.get("prizes") or []) if x]
+            note = "任务%d/%d 抽奖%d次" % (
+                int(sm.get("ok_count") or 0), int(sm.get("total") or 0), n)
+            if prizes:
+                note += "·" + "、".join(prizes[:5])
+            results.append({"label": "百度搭子活动", "s": "ok", "note": note})
+            print("[百度搭子活动] ✅ %s" % note)
+        except Exception as e:
+            results.append({"label": "百度搭子活动", "s": "fail", "note": str(e)})
+            print("[百度搭子活动] 失败: %s" % e)
     print(banner)
     for r in results:
         print("%s [%s] %s" % (r["label"], r["s"], r.get("note", "")))
