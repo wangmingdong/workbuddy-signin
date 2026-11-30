@@ -4299,6 +4299,62 @@ def _qf_activity_entry():
         return {"ok": False, "todo": None}
 
 
+def _qf_credit(points):
+    """百度千帆积分：status.points.packages[] 每笔积分包有 expireDate(Unix秒,UTC)。
+
+    口径对齐 WPS/Trae（2026-11-30）：官方每笔独立到期日，不能把 7 天总额绑最早一天。
+      - amount/date = 最早到期一档的剩余金额与到期时刻(UTC+8)
+      - d7/d30 = 未来 7/30 天到期合计
+      - detail = 逐日明细（最近 6 档）
+    只收 status=active、未过期、剩余>0 的包。取不到返回 None，不影响签到。
+    """
+    try:
+        avail = points.get("available")
+        if avail in (None, "--"):
+            return None
+        credit = {"balance": str(avail), "unit": "积分", "expiring": None}
+        tz8 = datetime.timezone(datetime.timedelta(hours=8))
+        now = datetime.datetime.now(datetime.timezone.utc)
+        today8 = now.astimezone(tz8).date()
+        buckets, day_exp = {}, {}
+        for p in (points.get("packages") or []):
+            if str(p.get("status") or "").lower() not in ("active", ""):
+                continue
+            exp_ts = p.get("expireDate")
+            if not isinstance(exp_ts, (int, float)):
+                continue
+            exp = datetime.datetime.fromtimestamp(exp_ts, datetime.timezone.utc)
+            if exp <= now:
+                continue
+            left = float(p.get("totalPoints") or 0) - float(p.get("usedPoints") or 0)
+            if left <= 0:
+                continue
+            day = exp.astimezone(tz8).date()
+            buckets[day] = buckets.get(day, 0.0) + left
+            if day not in day_exp or exp < day_exp[day]:
+                day_exp[day] = exp
+        if buckets:
+            def _num(x):
+                return int(x) if x == int(x) else x
+            first = min(buckets)
+            d7 = sum(v for day, v in buckets.items() if 0 <= (day - today8).days <= 7)
+            d30 = sum(v for day, v in buckets.items() if 0 <= (day - today8).days <= 30)
+            credit["expiring"] = {
+                "amount": _num(buckets[first]),
+                "date": day_exp[first].astimezone(tz8).strftime("%Y-%m-%d %H:%M"),
+                "d7": _num(d7) if d7 else None,
+                "d30": _num(d30) if d30 else None,
+                "detail": [
+                    {"date": day.strftime("%Y-%m-%d"), "amount": _num(v)}
+                    for day, v in sorted(buckets.items())[:6]
+                ],
+            }
+        return credit
+    except Exception as _e:
+        print("[qf-credit] 积分包解析失败（不影响签到）: %s" % _e, flush=True)
+        return None
+
+
 def get_qf_card():
     try:
         if not QIANFAN_TOKEN or not QIANFAN_BASE:
@@ -4345,7 +4401,7 @@ def get_qf_card():
             "checked": bool(signin.get("signedToday")),
             "metric_label": "可用积分",
             "metric_value": points.get("available", "--"),
-            "credit": {"balance": (str(points.get("available")) if points.get("available") not in (None, "--") else None), "unit": "积分", "expiring": None},
+            "credit": _qf_credit(points),
             # 概览条用：今日签到已得积分（千帆 status 已带 todayPoints，缺失则为 None）
             "today_credit": points.get("todayPoints"),
             "last_run": last_run,
