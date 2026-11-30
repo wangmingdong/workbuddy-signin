@@ -1539,6 +1539,7 @@ def _trae_credit_info():
         utc8 = datetime.datetime.utcnow() + datetime.timedelta(hours=8)
         today = utc8.date()
         buckets = {}
+        exp_times = {}          # 到期日 → 该日最早到期时刻（官方奖励积分精确到分钟）
         empty_days = []
         remaining_sum = 0.0
         for p in packs:
@@ -1572,6 +1573,9 @@ def _trae_credit_info():
                 continue
             if rem > 0:
                 buckets[day] = buckets.get(day, 0.0) + rem
+                prev = exp_times.get(day)
+                if prev is None or end < prev:
+                    exp_times[day] = end
             elif 0 <= (day - today).days <= 5:
                 empty_days.append(day)
         # ⚠️ usage_summary.total_amount 是「获得总量」，不是可用余额；
@@ -1596,7 +1600,10 @@ def _trae_credit_info():
                 empty = {"count": len(empty_days), "date": min(empty_days).strftime("%m-%d")}
             expiring = {
                 "amount": _trae_num(buckets[first]),
+                # 官方「用量管理→奖励积分」给的是精确到分钟的时刻（如 11/30 23:59），
+                # 这里把时刻带上，前端 expDateInfo 会显示「11月30日（今天） 23:59」。
                 "date": first.strftime("%m-%d"),
+                "time": exp_times[first].strftime("%H:%M") if exp_times.get(first) else None,
                 "d7": _trae_num(_within(7)),
                 "d30": _trae_num(_within(30)),
                 "empty": empty,
@@ -6891,8 +6898,10 @@ function creditHTML(it){
   var h = dup ? '' : '<div class="credit-row"><span class="cl">可用积分</span><span class="cv">'+bal+'</span></div>';
   if(c.expiring && c.expiring.amount!=null && c.expiring.date){
     var d = expDateInfo(c.expiring.date);
-    // 带时刻（如 Coze「今晚 23:59」）留个空格：将于 11月11日（今天） 23:59 过期
-    var tail = d.rest ? ' '+esc(d.rest)+' 过期' : ' 过期';
+    // 带时刻（如 Trae 官方「11/30 23:59」/ Coze「今晚 23:59」）留个空格：
+    // 将于 11月30日（今天） 23:59 过期
+    var when = (d.rest ? ' '+esc(d.rest) : '') + (c.expiring.time ? ' '+esc(c.expiring.time) : '');
+    var tail = when+' 过期';
     h += '<div class="credit-exp">⏳ '+esc(c.expiring.amount)+' '+(c.unit||'积分')
        + ' 将于 '+d.html+tail+'</div>';
     var sub = [];
