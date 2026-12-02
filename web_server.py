@@ -279,8 +279,12 @@ def _set_autostart(enabled):
 
 
 def _find_workbuddy_exe():
-    """定位本机 WorkBuddy 客户端 exe（解密 token 要借它自带的 node 运行时）。"""
-    import glob as _glob
+    """定位本机 WorkBuddy 客户端 exe（解密 token 要借它自带的 node 运行时）。
+
+    ⚠️ 5.12.2 起根目录 WorkBuddy.exe 变成「启动器」，忽略 ELECTRON_RUN_AS_NODE，
+    直接起 GUI 子进程；真正能吃 ELECTRON_RUN_AS_NODE 的是
+    versions/<ver>/WorkBuddy-app.exe。必须优先选它，否则一键更新会静默失败。
+    """
     explicit = os.environ.get("WORKBUDDY_EXE", "").strip()
     if explicit and os.path.isfile(explicit):
         return explicit
@@ -293,6 +297,7 @@ def _find_workbuddy_exe():
         if os.path.isdir(drive + ":\\"):
             roots.append(drive + ":\\")
     seen = set()
+    found = []  # (优先级, 路径)；0=真 Electron，1=旧版/启动器
     for base in roots:
         try:
             names = os.listdir(base)
@@ -306,14 +311,18 @@ def _find_workbuddy_exe():
                 continue
             seen.add(root)
             for dirpath, dirnames, filenames in os.walk(root):
+                # 跳过 .5.12.2.stub 这类占位目录
+                dirnames[:] = [d for d in dirnames if not d.startswith(".")]
                 rel = os.path.relpath(dirpath, root)
                 if rel.count(os.sep) >= 4:
                     dirnames[:] = []
                     continue
-                for exe in ("WorkBuddy.exe", "WorkBuddyAI.exe"):
+                for exe, rank in (("WorkBuddy-app.exe", 0),
+                                  ("WorkBuddy.exe", 1), ("WorkBuddyAI.exe", 1)):
                     if exe in filenames:
-                        return os.path.join(dirpath, exe)
-    return ""
+                        found.append((rank, os.path.join(dirpath, exe)))
+    found.sort(key=lambda x: x[0])
+    return found[0][1] if found else ""
 
 
 def _wb_refresh_token():
