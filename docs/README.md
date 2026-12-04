@@ -46,7 +46,7 @@
 | Link AI | console.link-ai.tech | 每日签到随机积分（**已实现自动绕过滑块验证码**，见下方 FAQ） | `linkai_token.txt` | 不定期 |
 | WPS 灵犀 | lingxi.wps.cn | 100 智点 | `lx_cookie.txt` | 不定期需重新导出 Cookie |
 | Trae Work | work.trae.cn | 150+50 积分 | `trae_cookie.txt` | 约 14 天，需重新导出 Cookie |
-| **Coze 扣子** | coze.cn | 60 积分/天 + 自动聊天点亮连续活跃（当日 23:59 过期） | `coze_cookie.txt` | 约 60 天，过期重新导出 Cookie |
+| **Coze 扣子** | coze.cn | 60 积分/天 + 自动聊天点亮连续活跃（当日 23:59 过期） | `coze_cookie.txt` | 约 60 天，过期点卡片「弹窗采集」重新登录 |
 | 华为码道 | devcloud.cn-north-4.huaweicloud.com | — | `hw_cookie.txt`（本机 `hw_autopush.py` 自动同步；亦支持网页「🔑 配置会话 Cookie」粘贴登录） | 会话失效后双击 `huawei/relogin_huawei.bat` |
 | **豆包 Doubao** | doubao.com / 豆包 PC 客户端 | 每日签到 + 积分任务领奖 | 浏览器实时算签代持（详见下方「第 9 步 · 豆包」） | 随会话（约 30 天，靠本机续传） |
 
@@ -243,6 +243,7 @@ workbuddy-signin/
 | Trae | 🌐 弹 Edge 登录 | `trae_capture.js --once`，带 `sessionid` 门槛 |
 | Qoder | 🌐 弹 Edge 登录 | `qoder_login.js`（exe 内嵌 playwright + 系统 Edge，**不依赖 python**；采到即写 `qoder_cookie.txt` 并自动退出） |
 | 华为码道 | 🌐 弹 Edge 登录 | `huawei_login.js`，写 `hw_cookie.txt` |
+| Coze 扣子 | 🌐 弹 Edge 登录 | `coze_capture.js --once`，验证积分接口返回 `code=0` 才写 `coze_cookie.txt`，并调 `push_coze_cookie.py` 推 112（无 ECS .env 时自动跳过） |
 
 一键脚本共同约定：**没登录成功绝不写盘**（不会拿空 cookie 骗过前端刷新）；采到有效凭据写盘后**窗口自动关闭**，页面自动检测刷新，无需手动复制。
 
@@ -253,7 +254,7 @@ workbuddy-signin/
 
 **排障**：一键脚本崩溃/闪退时，看 `capture_logs/<平台>.log`（每次点一键登录都会重写该文件，记录脚本全程输出）。
 
-### 手动平台（4 家，按步骤照做即可）
+### 手动平台（3 家，按步骤照做即可）
 
 点「更新凭据」→ 展开「手动粘贴」，弹窗里有同款傻瓜文案。速查：
 
@@ -262,7 +263,6 @@ workbuddy-signin/
 | 百度千帆 | 特殊：需**自建千帆服务**（`QF_BASE_URL`，由管理员提供），不是官网直接可取的 token——先找管理员要服务地址和 token |
 | MiniMax | 登录 `platform.minimax.io` → 右键「检查」或按 F12 →「网络/Network」标签 → 刷新页面 → 点列表里任意请求 → 找请求头里 `authorization` 或 `token` 开头的那串复制粘贴 |
 | Link AI | 登录 `link-ai.tech/console/account` → 页面上的 API Token 直接复制粘贴（签到已自动过滑块，token 即可） |
-| Coze | 登录 `coze.cn` → F12 →「网络/Network」→ 刷新 → 点第一个请求 → 请求头 `Cookie:` 后面的**整串**全选复制粘贴 |
 
 > **F12 是什么**：键盘最上面一排的 F12 键（或页面空白处右键 → 「检查/Inspect」），打开的就是浏览器开发者工具；凭据藏在「网络/Network」标签的请求头里。
 >
@@ -581,7 +581,7 @@ nginx 侧现状与已做加固，记录备查：
 - **手机打不开网页**：① 手机电脑同一 WiFi；② `start_web.bat` 窗口还开着；③ 防火墙点了「允许」；④ 换网后电脑 IP 可能变，回看窗口最新地址。
 - **网页版和计划任务冲突吗**：不冲突，两边调用同一接口，幂等，谁先签都行。
 - **Qoder 卡片显示「登录态过期」**：`qoder_token.txt` 失效，约 1 个月有效期。重新从本机已登录的 Qoder 客户端取出最新 token、经 `deploy_ui.py` 部署到服务器即可（服务端不会自动刷新，否则会顶掉你本机客户端登录态）。
-- **Coze 卡片显示「未配置」**：`coze_cookie.txt` 缺失或 Cookie 过期（约 60 天）。浏览器登录 coze.cn 后从 DevTools → Application → Cookies 复制全部 cookie 存为 `coze_cookie.txt`，再 `deploy_ui.py` 推 112。
+- **Coze 卡片显示「未配置」**：`coze_cookie.txt` 缺失或 Cookie 过期（约 60 天）。本机模式 / exe 版点扣子卡「更新凭据」→「🌐 弹窗采集」，在 Edge 里登录 coze.cn；脚本必须实测积分接口 `code=0` 才写盘，并推 112（现读盘，无需重启）。exe 分发环境没有 ECS `.env` 时会自动跳过服务器推送，本地仍生效。
 - **华为卡显示「登录态过期」**：本机模式 / exe 版点华为卡「更新凭据」→「🌐 打开浏览器登录」一键恢复（登录完成自动写回、现读盘立即生效）；服务器侧由本机 `huawei/` 工具链维持（`hw_keeper.js` + `hw_autopush.py` 自动推送，本机需常驻运行），本机守护停了再双击 `huawei/relogin_huawei.bat`。
 - **一键登录窗口突然关闭 / 卡片报错**：先分两种情况——①窗口在登录完成后自动关闭是**正常行为**（采到即退）；②还没登录完就闪退，看 `capture_logs/<平台>.log` 里最后的输出（脚本每次启动都会重写日志），常见是脚本崩溃（`FATAL`）或超时退出（6 分钟未检测到登录态）。
 - **卡片提示「华为接口没返回数据」**：登录态失效或不完整，重新点一次一键登录即可；这是给人话的替代报错（旧版会甩英文 `Expecting value: line 1 column 1`）。

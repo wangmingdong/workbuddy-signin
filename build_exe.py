@@ -19,10 +19,10 @@ NODE_EXE = r"C:/Users/54004/.workbuddy/binaries/node/versions/22.22.2/node.exe"
 PLAYWRIGHT = os.path.join(ROOT, "node_modules", "playwright-core")
 CAPTURE_SCRIPTS = [
     "trae_capture.js", "lx_capture.js", "doubao_capture.js", "qoder_capture.js",
-    "qoder_login.js", "huawei_login.js", "minimax_capture.js",
-    "runtime_env.js", "wb_token_dump.js",
+    "qoder_login.js", "huawei_login.js", "minimax_capture.js", "coze_capture.js",
+    "runtime_env.js", "wb_token_dump.js", "push_coze_cookie.py",
 ]
-PY_MODULES = ["wb_icon.py", "wb_travel.py", "wb_growth.py", "workbuddy_checkin.py"]
+PY_MODULES = ["wb_icon.py", "wb_travel.py", "wb_growth.py", "workbuddy_checkin.py", "envconf.py"]
 
 USAGE_TXT = """签到中心 · 本机版使用说明
 ========================
@@ -37,13 +37,13 @@ USAGE_TXT = """签到中心 · 本机版使用说明
      前提：本机装过并登录过 WorkBuddy 客户端。
 
    【B. 一键登录，弹出浏览器登录一次就自动写好】
-   · WPS 灵犀、豆包、Trae、Qoder、华为码道
+   · WPS 灵犀、豆包、Trae、Qoder、华为码道、Coze 扣子
    点绿色大按钮「🌐 打开浏览器登录 · 自动获取」→ 会弹出一个独立的 Edge 窗口
    → 在那个窗口里登录一次（扫码 / 账号都行）→ 登录成功后窗口自动关闭，
    凭据自动写回，本页自动刷新。全程不用复制任何东西。
    注意：必须在弹出的 Edge 窗口里登录，在你自己平时的浏览器里登录没用。
 
-   【C. 只能手动复制，共 4 家（这些网站没提供自动登录接口）】
+   【C. 只能手动复制，共 3 家（这些网站没提供自动登录接口）】
 
    · 百度千帆（qianfan.baidu.com）
      ① 浏览器打开 qianfan.baidu.com，登录百度账号；
@@ -63,14 +63,6 @@ USAGE_TXT = """签到中心 · 本机版使用说明
      ① 浏览器打开 link-ai.tech/console/account 并登录；
      ② 在「账户 / API 管理」页找到 API Token（或「复制令牌」按钮），复制那串字符；
      ③ 回本卡「手动粘贴」→ 粘贴 → 保存。签到验证码已自动破解，不用你操作。
-
-   · Coze 扣子（coze.cn）
-     ① 浏览器打开 coze.cn 并登录；
-     ② 在网页空白处点右键 →「检查」（或按 F12）打开开发者工具；
-     ③ 点上面的「Network / 网络」，再按 F5 刷新网页；
-     ④ 点左边任意一条请求，右边选「Headers / 标头」，往下翻找 Cookie 那一行；
-     ⑤ 把 Cookie 后面的整串内容按 Ctrl+C 复制；
-     ⑥ 回本卡「手动粘贴」→ 粘贴 → 保存。
 
    小提示：「检查 / F12」就是浏览器的开发者工具——在网页空白处点鼠标右键，
    菜单最下面一般有「检查」；或者直接按键盘上的 F12 键也能打开。

@@ -189,8 +189,8 @@ CRED_WIZARD = [
      "launcher": "huawei_login.js"},
     {"key": "coze", "files": ["coze_cookie.txt"],
      "paste_hint": "粘贴 coze.cn 的 Cookie 整串（形如 name=value; name2=value2）",
-     "hint": "手动五步：① 浏览器打开 coze.cn 并登录；② 在网页空白处点右键→「检查」（或按 F12）打开开发者工具；③ 点上方的「Network / 网络」，再按 F5 刷新网页；④ 点左边列表里任意一条请求，右边选「Headers / 标头」，往下翻找到 Cookie 那一行；⑤ 把 Cookie 后面的整串内容复制，回到本页粘贴到下方保存。",
-     "launcher": None},
+     "hint": "本机可点「弹窗采集」自动导出：弹出 Edge 登录 coze.cn，脚本验证 Cookie 确实可用后自动写盘并推送服务器（约 60 天需重采一次）；也可手动五步：① 浏览器打开 coze.cn 并登录；② 网页空白处右键→「检查」（或 F12）；③ 点「Network / 网络」，按 F5 刷新；④ 点任意请求 →「Headers / 标头」→ 找 Cookie 那一行；⑤ 整串复制，回本页粘贴保存。",
+     "launcher": "coze_capture.js"},
     {"key": "doubao", "files": ["doubao_cookie.json", "doubao_cookies_server.json"],
      "paste_hint": "粘贴豆包 cookie JSON（含 sessionid）",
      "hint": "本机可点「弹窗采集」（Playwright + Edge 实时算签）；或粘贴 cookie JSON。",
@@ -9339,7 +9339,7 @@ class Handler(BaseHTTPRequestHandler):
                         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                         # 这些脚本支持 --once：网页一键模式采到有效 cookie 就写盘并自动退出
                         # qoder_login/huawei_login 本身即一次性，传 --once 兼容其退出逻辑
-                        once_names = ("trae", "doubao", "qoder", "huawei")
+                        once_names = ("trae", "doubao", "qoder", "huawei", "coze")
                         args = [node, launcher] + (["--once"] if name in once_names else [])
                         # 脚本输出落日志（此前直接丢弃，脚本一崩浏览器秒关且无从排查）
                         try:
