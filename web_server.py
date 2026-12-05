@@ -1998,6 +1998,56 @@ def _lx_read_last():
         return None
 
 
+_LX_INVITE_CACHE = {"ts": 0, "data": None}
+
+
+def _lx_invite():
+    """读官方「邀请新用户得智点」的我的邀请码（公开可分享，不算私密凭据）。
+
+    官方活动页接口：GET /api/public/v1/referral/summary（需登录后 Cookie）。
+    返回 referral_code=6 位邀请码；分享链接用官方同款参数
+    ?mode=redeem&inviteCode=XXXXXX 打开即预填兑换框。
+    成功结果缓存 5 分钟，避免每次刷新卡片都打官方接口。
+    """
+    ck = _lx_cookie()
+    if not ck:
+        return None
+    now = time.time()
+    if _LX_INVITE_CACHE["data"] and now - _LX_INVITE_CACHE["ts"] < 300:
+        return _LX_INVITE_CACHE["data"]
+    try:
+        req = urllib.request.Request(
+            "https://lingxi.wps.cn/api/public/v1/referral/summary",
+            headers={
+                "Cookie": ck,
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Referer": "https://lingxi.wps.cn/activity/invite-rewards/",
+                "X-Open-Position": "invite_rewards",
+                "Accept": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=20, context=_SSL_CTX) as r:
+            d = json.loads(r.read().decode("utf-8", "replace"))
+        data = d.get("data") or {}
+        code = str(data.get("referral_code") or "").strip()
+        if d.get("result") != "ok" or not re.fullmatch(r"[A-Za-z0-9]{6}", code):
+            return None
+        out = {
+            "code": code,
+            "url": "https://lingxi.wps.cn/activity/invite-rewards/?mode=redeem&inviteCode=" + code,
+            "invited": int(data.get("success_count") or 0),
+            "limit": int(data.get("max_success_invites") or 0),
+            "reward": int(data.get("total_reward") or 0),
+            "status": data.get("campaign_status") or "",
+        }
+        _LX_INVITE_CACHE["ts"] = now
+        _LX_INVITE_CACHE["data"] = out
+        return out
+    except Exception as _e:
+        print("[lx-invite] 邀请码查询失败（不影响签到）: %s" % _e, flush=True)
+        return None
+
+
 def get_lx_card():
     if not _lx_cookie():
         return {
@@ -2033,6 +2083,7 @@ def get_lx_card():
         checked = bool(daily.get("checked") or claimed)
         reward = daily.get("reward_amount") or 100
         cr = _lx_credit()
+        inv = _lx_invite()
         rows = [
             {"k": "今日智点", "v": "+%s" % reward},
             {
@@ -2058,6 +2109,7 @@ def get_lx_card():
             "metric_label": "今日状态",
             "metric_value": "已签到" if checked else "待签到",
             "credit": cr,
+            "invite_entry": inv,
             "last_run": lr,
             "rows": rows,
             "error": None,
@@ -7133,8 +7185,8 @@ function cardHTML(it){
 }
 // WorkBuddy 卡片内的入口：成长中心 / 每日任务（新标签页）+ 派猫猫旅行（弹窗）
 function entriesHTML(it){
-  var ge = it.growth_entry, de = it.daily_entry, te = it.travel_entry, qe = it.qfdaily_entry, dte = it.tasks_entry;
-  if(!ge && !de && !te && !qe && !dte) return '';
+  var ge = it.growth_entry, de = it.daily_entry, te = it.travel_entry, qe = it.qfdaily_entry, dte = it.tasks_entry, ie = it.invite_entry;
+  if(!ge && !de && !te && !qe && !dte && !ie) return '';
   var e = '';
   if(ge){
     var g = ge.ok
@@ -7165,6 +7217,13 @@ function entriesHTML(it){
     e += '<button class="entry" type="button" id="doubaoTasksEntry" data-dbtasks="1">'
        + '<span class="eic">🎯</span><span class="etx"><b>完成任务</b><small>'+esc(dt)+'</small></span><span class="earrow">›</span></button>';
   }
+  if(ie){
+    var istr = ie.status==='active'
+      ? ('已邀请 '+(ie.invited||0)+'/'+(ie.limit||20)+' · 累计 +'+(ie.reward||0)+' 智点')
+      : '点开查看邀请码';
+    e += '<button class="entry" type="button" data-lxinvite="1">'
+       + '<span class="eic">🎁</span><span class="etx"><b>邀请好友</b><small>'+esc(istr)+'</small></span><span class="earrow">›</span></button>';
+  }
   var html = e ? ('<div class="entries">'+e+'</div>') : '';
   // 派猫猫旅行：同样属于 WorkBuddy，但改成弹窗（数据量大、含明信片与操作按钮），独占一行
   if(te){
@@ -7180,7 +7239,7 @@ function entriesHTML(it){
           + '<span class="eic">🧳</span><span class="etx"><b>派猫猫旅行</b><small>'+esc(tt)+'</small></span>'
           + '<span class="earrow">›</span></button></div>';
   }
-  var n = (ge?1:0)+(de?1:0)+(qe?1:0)+(dte?1:0)+(te?1:0);
+  var n = (ge?1:0)+(de?1:0)+(qe?1:0)+(dte?1:0)+(te?1:0)+(ie?1:0);
   if(n < 2) return html;
   return '<div class="fold-body entries-more" hidden>'+html+'</div>'
        + '<button class="rows-toggle entries-toggle" type="button" aria-expanded="false"'
@@ -7330,6 +7389,49 @@ function loadQfDailyModal(){
   var b = $("modal-body"); if(!b) return;
   b.innerHTML = '<div class="dloading" style="padding:40px 0"><span class="spin"></span> 加载活动中心…</div>';
   api("api/qianfan/daily").then(function(d){ renderQfDailyFocus(d); }).catch(function(e){ b.innerHTML = focusErr(e); });
+}
+// ===== WPS 灵犀「邀请新用户得智点」弹窗：展示我的邀请码 + 官方预填链接 =====
+function copyText(s, what){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(s).then(function(){ showMsg(what+"已复制","ok"); }, function(){ fallbackCopy(s,what); });
+  } else fallbackCopy(s,what);
+}
+function fallbackCopy(s, what){
+  try {
+    var ta=document.createElement('textarea'); ta.value=s; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    showMsg(what+"已复制","ok");
+  } catch(e){ showMsg("复制失败，请手动选中复制","err"); }
+}
+function openLxInvite(){
+  var it=(LAST_CENTER&&LAST_CENTER.items||[]).filter(function(x){return x.name==='lingxi';})[0];
+  var inv=it&&it.invite_entry;
+  var panel=$('modal-panel'); if(panel) panel.style.setProperty('--mc','#10B981');
+  var t=$('modal-title'); if(t) t.textContent='🎁 WPS 灵犀 · 邀请好友';
+  var m=$('modal'); if(!m) return;
+  var b=$('modal-body'); if(!b) return;
+  if(!inv){ b.innerHTML='<div class="mg-note">暂未读到邀请码。请点卡片「重新检查」后重试；需先在灵犀电脑版登录并进入「邀请新用户得智点」活动。</div><div class="cu-actions"><button class="cu-cancel" type="button" onclick="closeModal()">知道了</button></div>'; }
+  else {
+    var stat = inv.status==='active'
+      ? ('已成功邀请 '+(inv.invited||0)+'/'+(inv.limit||20)+' 位 · 累计 +'+(inv.reward||0)+' 智点（有效期 31 天）')
+      : '当前活动状态：'+esc(inv.status||'未知');
+    b.innerHTML='<div class="mg-note" style="margin-bottom:8px">'+esc(stat)+'</div>'
+      + '<div style="border:1px dashed var(--line);border-radius:12px;padding:16px;text-align:center;margin:10px 0">'
+      +   '<div style="font-size:12px;color:var(--sub)">我的邀请码</div>'
+      +   '<div id="lxInviteCode" style="font-size:30px;font-weight:800;letter-spacing:5px;color:#0E9F7E;margin:6px 0">'+esc(inv.code)+'</div>'
+      +   '<div style="font-size:12px;color:var(--sub)">朋友打开链接后会自动填好这个码</div>'
+      + '</div>'
+      + '<div class="mg-note" style="line-height:1.75">朋友照做三步：① 打开下面的链接 → 登录 WPS 账号；② 点【兑换邀请码】（码已自动填好）；③ 在灵犀电脑版发起一次【专家模式 · 本地】对话。<b>只兑换不对话，双方都不发奖</b>。每位符合条件的新朋友你得 500 智点、对方得 200 智点；最多 20 位，奖励 31 天有效。</div>'
+      + '<div class="cu-actions" style="margin-top:14px">'
+      +   '<button class="cu-save" type="button" id="lxInviteCopy">📋 复制分享链接</button>'
+      +   '<button class="cu-cancel" type="button" id="lxInviteCopyCode">复制码</button>'
+      + '</div>'
+      + '<a class="cta-link" href="'+esc(inv.url)+'" target="_blank" rel="noopener">🌐 打开官方邀请页（已填我的邀请码）</a>';
+    var cb=$('lxInviteCopy'), cc=$('lxInviteCopyCode');
+    if(cb) cb.addEventListener('click',function(){ copyText(inv.url,'分享链接'); });
+    if(cc) cc.addEventListener('click',function(){ copyText(inv.code,'邀请码'); });
+  }
+  m.classList.add('show'); document.body.style.overflow='hidden';
 }
 function qfTaskRow(t){
   var st = t.status==="done" ? '<span class="st claimed">✅ 已完成</span>'
@@ -8417,6 +8519,10 @@ function renderCenter(d){
   // 豆包卡内「完成任务」入口 → 打开弹窗（与 WorkBuddy 每日任务同款：先看任务清单，再一键完成）
   Array.prototype.forEach.call(document.querySelectorAll('button.entry[data-dbtasks]'), function(b){
     b.addEventListener('click', function(ev){ if(ev && ev.stopPropagation) ev.stopPropagation(); openDoubaoTasks(); });
+  });
+  // WPS 灵犀卡内的「邀请好友」入口 → 弹窗展示邀请码与分享链接
+  Array.prototype.forEach.call(document.querySelectorAll('button.entry[data-lxinvite]'), function(b){
+    b.addEventListener('click', function(ev){ if(ev && ev.stopPropagation) ev.stopPropagation(); openLxInvite(); });
   });
   // 重新检查签到状态（只刷新、不执行签到）
   Array.prototype.forEach.call(document.querySelectorAll("button.cta.recheck[data-name]"), function(b){

@@ -19,7 +19,7 @@
 | MiniMax Code | 400 智点 | `mm_web_token.json` | 登录 platform.minimax.io 复制 token 粘贴 |
 | Qoder | 100 Credits | `qoder_token.txt` | 网页一键登录采集（`qoder_login.js`，token+cookie 一起写盘）；本机守护可选 |
 | Link AI | 随机积分 | `linkai_token.txt` | 控制台 token 粘贴（验证码自动破解） |
-| WPS 灵犀 | 100 智点 | `lx_cookie.txt` | `lx_capture.js` 弹窗采集 |
+| WPS 灵犀 | 100 智点 | `lx_cookie.txt` | `lx_capture.js` 弹窗采集；卡内「🎁 邀请好友」可分享邀请码 |
 | Trae Work | 150+50 积分 | `trae_cookie.txt` | `trae_capture.js` 弹窗采集（约 14 天续一次） |
 | Coze 扣子 | 60 积分/天 | `coze_cookie.txt` | `coze_capture.js` 弹窗采集（实测有效才写盘+推 112，约 60 天续一次） |
 | 华为码道 | 活动积分 | `hw_cookie.txt` | 网页一键登录采集（`huawei_login.js` 弹 Edge，登录完成自动写回） |

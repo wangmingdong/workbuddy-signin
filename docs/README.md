@@ -44,7 +44,7 @@
 | MiniMax Code | platform.minimax.io | 400 智点 | `mm_web_token.json` | 约 40 天，过期重新登录 |
 | Qoder | qoder.com | ~~100 Credits~~ **活动已于 2026-11-19 下线，暂停签到**（余额展示保留） | `qoder_token.txt` | — |
 | Link AI | console.link-ai.tech | 每日签到随机积分（**已实现自动绕过滑块验证码**，见下方 FAQ） | `linkai_token.txt` | 不定期 |
-| WPS 灵犀 | lingxi.wps.cn | 100 智点 | `lx_cookie.txt` | 不定期需重新导出 Cookie |
+| WPS 灵犀 | lingxi.wps.cn | 100 智点 | `lx_cookie.txt` | 不定期需重新导出 Cookie；卡内可分享邀请码 |
 | Trae Work | work.trae.cn | 150+50 积分 | `trae_cookie.txt` | 约 14 天，需重新导出 Cookie |
 | **Coze 扣子** | coze.cn | 60 积分/天 + 自动聊天点亮连续活跃（当日 23:59 过期） | `coze_cookie.txt` | 约 60 天，过期点卡片「弹窗采集」重新登录 |
 | 华为码道 | devcloud.cn-north-4.huaweicloud.com | — | `hw_cookie.txt`（本机 `hw_autopush.py` 自动同步；亦支持网页「🔑 配置会话 Cookie」粘贴登录） | 会话失效后双击 `huawei/relogin_huawei.bat` |
@@ -662,6 +662,12 @@ nginx 侧现状与已做加固，记录备查：
 - **cookie 现读盘**：`_hw_cookie()` 每次调用现读文件（环境变量 `HW_COOKIE` 优先），本机/服务器一键写回或粘贴保存后**立即生效，无需重启**；`_hw_api()` 遇接口返回空/HTML（登录态失效、被 WAF 拦）时抛人话错误「请重新一键登录」，不再裸抛 `Expecting value`。
 
 **千帆 / Link AI / WPS 灵犀 / Trae**：均为标准 token 或 Cookie 串鉴权，凭据见 `config.example.json`，过期后重新导出并经 `deploy_ui.py` 部署。
+
+**WPS 灵犀邀请码（卡片「🎁 邀请好友」入口）**：
+- 官方活动「邀请新用户得智点」2026-10-31 ~ 2027-01-31（活动接口 `GET /api/public/v1/referral/activity`），邀请人每位 +500、新用户 +200 智点，上限 20 位，奖励 31 天有效。
+- `get_lx_card()` 用现有 `lx_cookie.txt` 调 `GET /api/public/v1/referral/summary`（带 `X-Open-Position: invite_rewards`）读我的 6 位 `referral_code`，成功缓存 5 分钟；拿不到就不渲染入口，不影响签到。
+- 分享链接用官方同款格式：`https://lingxi.wps.cn/activity/invite-rewards/?mode=redeem&inviteCode=XXXXXX`——打开活动页即预填兑换码。`mode=redeem` 参数来自官方前端 `Li()`；只有打开链接 + 登录 + 点「兑换邀请码」+ 发起一次【专家模式·本地】对话，双方才发奖，仅兑换不对话不发。
+- 卡片入口 → 弹窗展示邀请码 / 已邀请进度 / 复制码 / 复制分享链接 / 打开官方邀请页；无需服务器写凭据。
 
 其中 **Link AI**（对应 `get_lk_card`，**自动卡**）：签到接口 `/sign/in` 要求滑块验证码
 （未带验证码时返回 `code=870`），现已由 `lk_captcha_solver.py` **自动破解**，
