@@ -6065,7 +6065,10 @@ def _cred_trae_expiry():
         return None, None
     if not isinstance(arr, list):
         return None, None
-    KEY = ("sessionid", "x-cloudide-session", "passport_auth_status", "sid_guard")
+    # passport_auth_status 是 passport 域公共 cookie，到期日固定、不随 Trae 会话
+    # 重登刷新（实测 12-08/12-14 两次重登都停在 12-16），当短板会造成"永远剩 2 天"
+    # 的假预警。真正决定 Trae Work 登录态的是 sessionid / X-Cloudide-Session / sid_guard。
+    KEY = ("sessionid", "x-cloudide-session", "sid_guard")
     best = None
     for c in arr:
         if not isinstance(c, dict):
