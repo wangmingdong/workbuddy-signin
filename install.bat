@@ -61,7 +61,7 @@ start "" http://localhost:8765
 
 echo.
 echo Done. If the page did not open, visit http://localhost:8765 manually.
-echo - Default access key: 19921010   (change it in Settings, top-right gear)
+echo - No access key by default (open to anyone). Set one in Settings (top-right gear) if exposed.
 echo - Settings page: schedule time, credentials wizard, platform toggles, notification.
 echo - To remove autostart: delete %VBS%
 echo.

@@ -4,3 +4,11 @@
 
 # Shell scripts keep LF
 *.sh text eol=lf
+
+# Docker / compose / yaml / requirements must keep LF (Linux build)
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
+.dockerignore text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+requirements.txt text eol=lf

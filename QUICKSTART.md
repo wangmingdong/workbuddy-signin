@@ -29,12 +29,17 @@
 
 ---
 
-## 第 1 步 · 装环境
+## 第 1 步 · 装环境（三选一）
 
-1. **Python 3.8+**（建议 3.11）：https://www.python.org/downloads/ 安装时勾选 **Add Python to PATH**。
-2. **可选 · Node.js 18+**（只为了「弹窗采集 Cookie」的几个平台）：https://nodejs.org/
-   - 没装 Node 也能用：向导里改用「粘贴」方式配凭据。
-3. **可选 · 本机 Edge/Chrome 浏览器**：弹窗采集会借用你已登录的浏览器 profile。
+| 方式 | 要装什么 | 适合谁 |
+|---|---|---|
+| **A. Windows exe**（最省事） | 什么都不装，双击 exe | 纯小白、Windows 电脑常开 |
+| **B. Python 源码** | Python 3.11 +（可选）Node.js 18+ | 想自定义、看代码 |
+| **C. Docker** | Docker（Desktop / Engine） | Mac/Linux/NAS、不想装 Python |
+
+- **A**：直接跳第 3 步。exe 自带 Node 运行时和采集脚本，不用装 Python / Node。
+- **B**：Python 装时勾选 **Add Python to PATH**；Node.js 只为「弹窗采集 Cookie」的几个平台，不装也能改用「粘贴」；Edge/Chrome 用于弹窗采集。
+- **C**：`docker compose up -d` 即可，镜像自带 Python 3.11 + 依赖 + 北京时间，详见 [README 的 Docker 章节](docs/README.md#-docker-模式跨平台不想装-python-就用这个)。容器版是服务器模式（网页禁写凭据），凭据放宿主机项目目录。
 
 ## 第 2 步 · 拿到项目
 
@@ -56,7 +61,12 @@ cd workbuddy-signin
 python3 web_server.py        # 终端前台跑；开机自启用 cron @reboot 或 systemd --user 自行配置
 ```
 
-> 端口默认 `8765`，可用环境变量 `WB_PORT` 覆盖。首次打开会让你输入**访问口令**（默认 `19921010`，进设置页可改）。**内网部署建议改掉**。
+**Docker（跨平台）**：
+```bash
+WB_ACCESS_KEY=你的口令 docker compose up -d     # 公网务必设口令；容器版是服务器模式，网页禁写凭据
+```
+
+> 端口默认 `8765`（`WB_PORT` 可改）。**访问口令默认是空的 = 不校验**（代码不设默认口令）；想要口令就在设置页「🔑 中心访问口令」填，或 Docker 用 `WB_ACCESS_KEY` 环境变量。**公网部署一定要设**。
 
 ## 第 4 步 · 配凭据（设置页 → 「🗝️ 凭据向导」）
 

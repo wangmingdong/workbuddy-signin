@@ -1,0 +1,36 @@
+# 签到中心 · 一键容器化部署
+# 用法：
+#   1) 把凭据文件（token.info / *_cookie.txt / qf_token.txt / settings.json 等）放到本目录
+#   2) docker compose up -d
+#   3) 浏览器打开 http://<服务器IP>:8765/ （如设了口令需输入）
+#
+# 说明：
+#   - 容器内是「服务器模式」：网页禁止写凭据，防止他人借你的服务器代签。
+#     更新凭据 = 改宿主机本目录文件后 docker compose restart。
+#   - 凭据/状态文件通过 .:/app 挂载，持久化在宿主机，容器删除不丢。
+#   - 一键采集（弹 Edge / 读客户端）只能在 Windows exe 版做，容器只负责定时签到 + 网页查看。
+
+services:
+  checkin:
+    build: .
+    image: wb-checkin:local
+    container_name: wb-checkin
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      # 整个项目目录挂到 /app：代码用镜像内的，凭据/状态用宿主机的（后者覆盖前者同名文件）
+      - .:/app
+    environment:
+      TZ: Asia/Shanghai
+      # 访问口令：留空=不校验（仅建议纯内网）；公网务必设置
+      WB_ACCESS_KEY: ${WB_ACCESS_KEY:-}
+      # 需要时取消注释（各平台凭据也可直接放宿主机文件，优先级见 README）
+      # QF_BASE_URL: http://你的千帆服务/checkin
+      # TRAE_DEVICE_ID: 你的设备id
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8765/"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

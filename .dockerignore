@@ -1,0 +1,32 @@
+# 凭据 / 状态 / 私有配置：绝不进镜像（运行时由 volume 挂载或环境变量注入）
+.env
+.env.*
+!.env.example
+settings.json
+*.cookie
+*_cookie.txt
+*_cookie.json
+*token*.txt
+*token*.json
+*_last_run.json
+last_run.json
+schedule_plan.json
+token.info
+qf_token.txt
+hw_cookie*.txt
+doubao_relay_key.txt
+*_profile/
+capture_logs/
+huawei/
+qoder_keeper/
+
+# 构建产物 / 缓存
+dist/
+build/
+build_pyinstaller/
+__pycache__/
+*.pyc
+*.log
+.git/
+.workbuddy/
+node_modules/

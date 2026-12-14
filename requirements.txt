@@ -1,0 +1,6 @@
+# 签到中心 Python 依赖（仅 Docker / 服务器部署需要）
+# web_server.py 主体只用标准库；以下三个只被 lk_captcha_solver.py（Link AI 滑块破解）按需 import。
+# 本机 exe 版已内置 runtime，无需 pip install。
+pycryptodome>=3.19,<4
+Pillow>=10.0,<12
+numpy>=1.24,<3

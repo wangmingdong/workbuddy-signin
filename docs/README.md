@@ -182,18 +182,18 @@ workbuddy-signin/
 
 ## 🧭 使用方式（先选一条）
 
-本项目只有一份代码（`web_server.py`），按「谁常驻运行」分两种用法。**凭据、设置页、卡片功能完全一样**，区别只在本机跑还是服务器跑：
+本项目只有一份代码（`web_server.py`），按「谁常驻运行」分三种用法。**凭据、设置页、卡片功能完全一样**，区别只在本机跑、服务器跑还是容器跑：
 
-| | 🖥️ **本机模式** | ☁️ **服务器模式** |
-|---|---|---|
-| 适合谁 | 有台电脑常开、只想自己用、零成本试用 | 电脑经常关机、想手机随时看、要公网地址 |
-| 谁来跑 | 你的 Windows 电脑（exe 或 Python） | 云服务器（nginx 反代） |
-| 访问地址 | `http://localhost:8765`（手机同 WiFi 用局域网 IP） | `https://你的域名/checkin/` |
-| 端口 | 默认 `8765`（`WB_PORT` 可改） | `127.0.0.1:8790`，由 nginx 反代 |
-| 自动签到 / 开机自启 | exe 版：设置页勾「开机自动运行」；Python 版：`install.bat` 写启动文件夹 | 设置页定时 + systemd `wb-checkin` 常驻 |
-| 凭据放哪 | 你电脑上的程序目录 | 服务器 `/opt/wb-checkin/` |
-| 凭据采集 | 卡片「更新凭据」一键登录或粘贴，自动写盘 | 本机采集后推服务器（服务器模式网页禁写凭据） |
-| 电脑关机后 | ❌ 停签 | ✅ 照常签 |
+| | 🖥️ **本机模式** | ☁️ **服务器模式** | 🐳 **Docker 模式** |
+|---|---|---|---|
+| 适合谁 | 有台电脑常开、只想自己用、零成本试用 | 电脑经常关机、想手机随时看、要公网地址 | 不想装 Python/依赖、有 Docker 的机器（含 NAS / Mac / Linux） |
+| 谁来跑 | 你的 Windows 电脑（exe 或 Python） | 云服务器（nginx 反代） | Docker 容器（`docker compose up -d`） |
+| 访问地址 | `http://localhost:8765`（手机同 WiFi 用局域网 IP） | `https://你的域名/checkin/` | `http://<机器IP>:8765` |
+| 端口 | 默认 `8765`（`WB_PORT` 可改） | `127.0.0.1:8790`，由 nginx 反代 | 宿主 `8765` → 容器 `8765` |
+| 自动签到 / 开机自启 | exe 版：设置页勾「开机自动运行」；Python 版：`install.bat` 写启动文件夹 | 设置页定时 + systemd `wb-checkin` 常驻 | 设置页定时 + 容器常驻（`restart: unless-stopped`） |
+| 凭据放哪 | 你电脑上的程序目录 | 服务器 `/opt/wb-checkin/` | 宿主机项目目录（挂载进容器 `/app`） |
+| 凭据采集 | 卡片「更新凭据」一键登录或粘贴，自动写盘 | 本机采集后推服务器（服务器模式网页禁写凭据） | 同服务器模式：本机采集后放到挂载目录；容器网页禁写 |
+| 电脑关机后 | ❌ 停签 | ✅ 照常签 | ✅ 照常签（只要 Docker 宿主开着） |
 
 > ⚠️ **两种模式不要同时开调度**——两边都设了定时会各签一次、各推一次通知（重复推送）。选定一边后，把另一边设置页的「启用自动签到」关掉即可。
 
@@ -226,6 +226,35 @@ workbuddy-signin/
 3. 凭据在本机采集后推服务器；设置页定时 + 通知。详见下方「用法 → 第 4 步」和「服务器安全加固」。
 
 > 服务器 `python3` 是 3.6.8 跑不动本项目，**必须用 `python3.11`**。
+
+### 🐳 Docker 模式（跨平台，不想装 Python 就用这个）
+
+一份 `docker-compose.yml` 起服务，**Windows / Mac / Linux / NAS 都能跑**，不用在本机装 Python / Node / 依赖。镜像自带 Python 3.11 + 三个可选依赖（Link AI 滑块）+ 北京时间时区。
+
+```bash
+# 1) clone 项目（凭据不入库，需自己放）
+git clone https://github.com/wangmingdong/workbuddy-signin.git && cd workbuddy-signin
+
+# 2) 把凭据文件放到本目录（token.info / linkai_token.txt / lx_cookie.txt /
+#    trae_cookie.txt / coze_cookie.txt / qf_token.txt / settings.json 等，哪些用放哪些）
+
+# 3) 设口令并启动（公网务必设口令）
+WB_ACCESS_KEY=你的口令 docker compose up -d
+
+# 4) 打开 http://<机器IP>:8765/ ；日志 docker compose logs -f
+```
+
+**与另外两种模式的关系**：容器里 `os.name != "nt"`，自动进入**服务器模式**——网页禁写凭据（防他人借你的容器代签），定时签到 + 网页查看照常。所以：
+
+- ✅ 容器负责：每天定时签到、手机/电脑网页看卡片、过期预警、通知。
+- ❌ 容器做不了：弹 Edge 一键采集、读 Windows 客户端登录态（这些依赖桌面 GUI，只能在 Windows exe / 源码版做）。
+- 🔁 凭据更新流程：在 Windows exe 版一键采集 → 把生成的凭据文件复制到宿主机项目目录 → `docker compose restart`。
+
+**几个要点**：
+- 凭据用 `.:/app` 挂载在宿主机项目目录，**容器删了不丢**；`.dockerignore` 保证凭据不进镜像。
+- 端口映射固定 `8765:8765`，改宿主端口就改 `docker-compose.yml` 的 `ports`（如 `"9000:8765"`）。
+- 两个调度别同时开：Docker 和本机 exe 都设了定时会各签一次、各推一次通知。
+- 不想装 Docker Desktop 也能用：本项目 Python 源码版本身就跨平台，Mac/Linux 直接 `python3 web_server.py` 即可（见本机模式 B）。
 
 ---
 
