@@ -157,12 +157,27 @@ function unwrapKeyblob(blob, symmetricKey) {
 // ------------------------------------------------------------ session file
 function defaultSessionFile() {
   const candidates = [];
+  // 新版 WorkBuddy 5.13+ 把会话文件挪到 ~/.workbuddy/auth/（客户端当前在用的那份）。
+  // 2026-12-21：旧脚本只读 CodeBuddyExtension 路径，解出 12 天前的失效 token 导致签到 401。
+  candidates.push(path.join(os.homedir(), '.workbuddy', 'auth', 'workbuddy-desktop.info'));
+  candidates.push(path.join(os.homedir(), '.workbuddy', 'auth', 'workbuddy-desktop-ai.info'));
+  // 旧版 5.12 及更早：%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\
   if (process.env.LOCALAPPDATA) {
     candidates.push(path.join(process.env.LOCALAPPDATA, 'CodeBuddyExtension', 'Data', 'Public', 'auth', 'workbuddy-desktop.info'));
     candidates.push(path.join(process.env.LOCALAPPDATA, 'CodeBuddyExtension', 'Data', 'Public', 'auth', 'workbuddy-desktop-ai.info'));
   }
   candidates.push(path.join(os.homedir(), 'AppData', 'Local', 'CodeBuddyExtension', 'Data', 'Public', 'auth', 'workbuddy-desktop.info'));
-  return candidates.find((p) => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }) || null;
+  // 会话迁移期两边可能都有文件：选 mtime 最新的（客户端真正在用的那份），
+  // 避免解到旧路径的僵尸会话。
+  let best = null;
+  let bestM = 0;
+  for (const p of candidates) {
+    try {
+      const st = fs.statSync(p);
+      if (st.isFile() && st.mtimeMs > bestM) { best = p; bestM = st.mtimeMs; }
+    } catch (e) { /* 不存在则跳过 */ }
+  }
+  return best;
 }
 
 // ----------------------------------------------------------------- decrypt
