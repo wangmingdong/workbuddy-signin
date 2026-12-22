@@ -175,6 +175,8 @@ _*.py
 
 # WorkBuddy 会话令牌自动刷新：运行日志（运行态，非交付物）
 token_sync.log
+wb_token_keeper.log
+token_sync_state.json
 # 余额每日快照（运行态数据，由 workbuddy_checkin.py 每日写入）
 balance_history.json
 # 本机智能体工作目录数据（会话日志 / 项目记忆，禁止入库）

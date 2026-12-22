@@ -92,6 +92,26 @@ def _find_workbuddy():
     if explicit and os.path.isfile(explicit):
         return explicit
 
+    # WorkBuddy 5.12.2+ 根目录 WorkBuddy.exe 是启动器，忽略 ELECTRON_RUN_AS_NODE
+    # （会起 GUI，解密产物为空 -> "Expecting value"）；真二进制在 versions/<ver>/WorkBuddy-app.exe。
+    app_bases = []
+    for drive in "CDEFGH":
+        root = drive + ":\\"
+        if os.path.isdir(root):
+            app_bases.append(os.path.join(root, "WorkBuddy"))
+    for env in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
+        v = os.environ.get(env)
+        if v and os.path.isdir(v):
+            app_bases.append(os.path.join(v, "Programs", "WorkBuddy"))
+    for base in app_bases:
+        vdir = os.path.join(base, "versions")
+        if not os.path.isdir(vdir):
+            continue
+        for ver in sorted(os.listdir(vdir), reverse=True):
+            cand = os.path.join(vdir, ver, "WorkBuddy-app.exe")
+            if ".stub" not in cand.lower() and os.path.isfile(cand):
+                return cand
+
     roots = []
     for env in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
         v = os.environ.get(env)
