@@ -49,6 +49,7 @@
 | **Coze 扣子** | coze.cn | 60 积分/天 + 自动聊天点亮连续活跃（当日 23:59 过期） | `coze_cookie.txt` | 约 60 天，过期点卡片「弹窗采集」重新登录 |
 | 华为码道 | devcloud.cn-north-4.huaweicloud.com | — | `hw_cookie.txt`（本机 `hw_autopush.py` 自动同步；亦支持网页「🔑 配置会话 Cookie」粘贴登录） | 会话失效后双击 `huawei/relogin_huawei.bat` |
 | **豆包 Doubao** | doubao.com / 豆包 PC 客户端 | 每日签到 + 积分任务领奖 | 浏览器实时算签代持（详见下方「第 9 步 · 豆包」） | 随会话（约 30 天，靠本机续传） |
+| **Loomy** | loomy.xunfei.cn | 5000 积分（业务日按 UTC+8 16:00 切换） | `loomy_cookie.txt` | 约 14 天，卡片「弹窗采集」重新登录；图标取官网 `icon.png` 内联 |
 
 > **派猫猫旅行**已并入 WorkBuddy：它共用 WorkBuddy 登录态，在 WorkBuddy 卡内作为弹窗入口，不单独成卡、也不在设置页单独配置（开关跟随 WorkBuddy）。
 >
@@ -532,10 +533,22 @@ python wb_token_sync.py --print    # 附带打印令牌片段，排障用
 
 **会话轮转 ⇒ 必须常驻守护（`wb_token_keeper.py`）**：WorkBuddy 客户端每十几分钟（以及每次重启/重新登录时）会换一个新会话并**立刻吊销旧令牌**，
 所以服务器上的 `token.info` 只要没跟上就 401（卡片「需更新凭据」+ `HTTP Error 401`）。
-`wb_token_keeper.py` 每 45s 轮询本机会话文件 mtime，一变就解密并推 112；另有 30 分钟兜底强制同步；带 127.0.0.1:18799 单实例锁。
-自启走**当前用户启动文件夹**（免管理员、免 UAC）：`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\WbTokenKeeper.vbs`
-→ 调 `start_wb_keeper.bat` → `pythonw wb_token_keeper.py`（与 `QoderKeeper.vbs` / `DoubaoSigner.vbs` 同一套写法）。
+`wb_token_keeper.py` 每 45s 轮询本机会话文件 mtime，一变就解密并推 112；另有 30 分钟兜底强制同步；
+单实例锁用 `msvcrt` 文件独占（Windows 下 socket `SO_REUSEADDR` 允许多进程同绑一端口，不可靠）；
+子同步脚本固定调用同目录 `python.exe`（守护自身跑在 `pythonw.exe` 下时输出/退出码不便排查）。
+自启走**两处免管理员登录项**：① 当前用户启动文件夹 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\WbTokenKeeper.vbs`
+→ 调 `start_wb_keeper.bat` → `pythonw wb_token_keeper.py`（与 `QoderKeeper.vbs` / `DoubaoSigner.vbs` 同一套写法）；
+② 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WbTokenKeeper`（冗余保险）。
 `install_wb_token_keeper.bat` 那套计划任务（`WbTokenKeeper`）需要管理员 UAC，仅作备份手段；排障先看 `wb_token_keeper.log` 最后几行。
+
+**Q：为什么以前一份静态 `token.info` 就行，现在不行？服务器部署还有意义吗？**
+- **接口没改，变的是客户端凭据机制**：2026-12-21 升级到 WorkBuddy 5.13.2 后，会话文件从
+  `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\` 迁到 `~/.workbuddy/auth/`，且令牌高频轮转、旧令牌随新会话立即吊销；
+  此前旧版令牌约 30 天才换一次，服务器存一份就能撑一个月（见 `token_sync.log` 10～11 月每月仅 1～2 次同步）。
+- **服务器仍是主体**：每日定时触发、全部平台签到、积分汇总、手机查看、通知都在 112；
+  本机只承担「WorkBuddy 登录态保管与自动递送」这一件事（凭据只存在本机客户端，与豆包 a_bogus、华为会话同理）。
+- **不需要每天点 bat**：自启项在每次登录时自动拉起，只需本次登录里手动双击一次 `start_wb_keeper.bat` 补上（日志出现「=== WbTokenKeeper 启动」并随后 `[同步] 成功`）；
+  bat 黑框一闪即退是正常现象（它只负责把无窗口守护丢到后台）。
 > ⚠️ AI 沙箱里启动的后台进程会随会话结束被回收，**不会常驻**。首次启用请王大少本机双击一次 `start_wb_keeper.bat`（免管理员；确认 `wb_token_keeper.log` 末尾出现新的「=== WbTokenKeeper 启动」），或双击 `install_wb_token_keeper.bat` 通过 UAC 注册计划任务；此后每次开机/登录启动文件夹里的 VBS 会自动拉起。
 
 ### 2. 设置每天自动跑（本机，一次设置长期有效）
