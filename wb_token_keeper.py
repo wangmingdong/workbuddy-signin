@@ -9,13 +9,17 @@
 import datetime
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
 
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
+
 BASE = os.path.dirname(os.path.abspath(__file__))
-LOCK_PORT = 18799
+LOCK_FILE = os.path.join(BASE, "wb_token_keeper.lock")
 SYNC_PY = os.path.join(BASE, "wb_token_sync.py")
 STATE_FILE = os.path.join(BASE, "token_sync_state.json")
 LOG_FILE = os.path.join(BASE, "wb_token_keeper.log")
@@ -80,9 +84,16 @@ def save_state(state):
 def do_sync(reason):
     log("[同步] 触发原因=%s" % reason)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    # 守护自身常以 pythonw 运行；子同步脚本改用控制台 python.exe，
+    # 便于稳定捕获输出与日志，避免 pythonw 无控制台导致的静默异常。
+    py_exe = sys.executable
+    if py_exe.lower().endswith("pythonw.exe"):
+        cand = os.path.join(os.path.dirname(py_exe), "python.exe")
+        if os.path.isfile(cand):
+            py_exe = cand
     try:
         p = subprocess.run(
-            [sys.executable, SYNC_PY],
+            [py_exe, SYNC_PY],
             cwd=BASE,
             timeout=SYNC_TIMEOUT,
             capture_output=True,
@@ -104,13 +115,27 @@ def do_sync(reason):
     return False
 
 
+def acquire_lock():
+    """Windows 上 socket SO_REUSEADDR 允许多进程同绑一端口，故改用文件独占锁。"""
+    if msvcrt is None:
+        return None
+    try:
+        f = open(LOCK_FILE, "a+b")
+        f.seek(0)
+        if not f.read(1):
+            f.write(b"1")
+            f.flush()
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        return f
+    except OSError:
+        return None
+
+
 def main():
     # 单实例锁：避免自启 + 手动重复拉起多个守护进程
-    lock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        lock.bind(("127.0.0.1", LOCK_PORT))
-        lock.listen(1)
-    except OSError:
+    lock = acquire_lock()
+    if lock is None:
         return
     log("=== WbTokenKeeper 启动 (poll=%ss, force=%ss) ===" % (POLL_SEC, FORCE_SEC))
     state = load_state()
