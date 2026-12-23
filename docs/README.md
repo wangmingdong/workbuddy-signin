@@ -536,6 +536,7 @@ python wb_token_sync.py --print    # 附带打印令牌片段，排障用
 自启走**当前用户启动文件夹**（免管理员、免 UAC）：`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\WbTokenKeeper.vbs`
 → 调 `start_wb_keeper.bat` → `pythonw wb_token_keeper.py`（与 `QoderKeeper.vbs` / `DoubaoSigner.vbs` 同一套写法）。
 `install_wb_token_keeper.bat` 那套计划任务（`WbTokenKeeper`）需要管理员 UAC，仅作备份手段；排障先看 `wb_token_keeper.log` 最后几行。
+> ⚠️ AI 沙箱里启动的后台进程会随会话结束被回收，**不会常驻**。首次启用请王大少本机双击一次 `start_wb_keeper.bat`（免管理员；确认 `wb_token_keeper.log` 末尾出现新的「=== WbTokenKeeper 启动」），或双击 `install_wb_token_keeper.bat` 通过 UAC 注册计划任务；此后每次开机/登录启动文件夹里的 VBS 会自动拉起。
 
 ### 2. 设置每天自动跑（本机，一次设置长期有效）
 推荐：双击 `install.bat`（写好开机自启），然后进设置页填「每日签到时间」并保存——调度在 `web_server.py` 进程内，不用再配 Windows 任务计划。
@@ -669,6 +670,7 @@ nginx 侧现状与已做加固，记录备查：
 **MiniMax Code**（对应 `get_mm_card` / `run_mm_checkin`）：
 - 接口：`POST https://platform.minimax.io/api/v1/credits/...`（每日 00:00 自动刷新 400 智点，积分跨 Agent/Code/API 通用——即 MiniMax Agent 与 MiniMax Code 是同一积分池，故不单独成卡）
 - 凭据：`mm_web_token.json`（JWT，约 40 天）
+- **状态缓存坑**：`/signin/status` 在 claim 成功后仍可能滞后返回 `status=2`（可领），导致卡片误报「今天还没签」；`run_mm_checkin` 已把 claim 响应里的权威 `data.panel` 存入 `mm_last_run.json`，`_mm_panel` 同日优先采用它，不再误报。
 
 **Qoder**（对应 `get_qd_card` / `run_qd_checkin` + 本机守护 `qoder_keeper/`）：
 - 活动：`GET https://openapi.qoder.sh/sash/api/v1/me/campaigns`；领取：`POST .../campaigns/{id}/claim`（`replayed` 幂等）

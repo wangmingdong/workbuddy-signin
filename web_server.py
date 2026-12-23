@@ -191,6 +191,10 @@ CRED_WIZARD = [
      "paste_hint": "粘贴 coze.cn 的 Cookie 整串（形如 name=value; name2=value2）",
      "hint": "本机可点「弹窗采集」自动导出：弹出 Edge 登录 coze.cn，脚本验证 Cookie 确实可用后自动写盘并推送服务器（约 60 天需重采一次）；也可手动五步：① 浏览器打开 coze.cn 并登录；② 网页空白处右键→「检查」（或 F12）；③ 点「Network / 网络」，按 F5 刷新；④ 点任意请求 →「Headers / 标头」→ 找 Cookie 那一行；⑤ 整串复制，回本页粘贴保存。",
      "launcher": "coze_capture.js"},
+    {"key": "loomy", "files": ["loomy_cookie.txt"],
+     "paste_hint": "粘贴 loomy.xunfei.cn 的 Cookie 整串（须含 loomy_web_session）",
+     "hint": "本机可点「弹窗采集」自动导出：弹出 Edge 登录 loomy.xunfei.cn（短信验证码 + 滑块安全验证），脚本验证 Cookie 可用后自动写盘（约 14 天需重采一次）。",
+     "launcher": "loomy_capture.js"},
     {"key": "doubao", "files": ["doubao_cookie.json", "doubao_cookies_server.json"],
      "paste_hint": "粘贴豆包 cookie JSON（含 sessionid）",
      "hint": "本机可点「弹窗采集」（Playwright + Edge 实时算签）；或粘贴 cookie JSON。",
@@ -404,6 +408,7 @@ PLATFORM_TITLES = {
     "lingxi": "WPS 灵犀",
     "trae": "Trae Work",
     "huawei": "华为码道",
+    "loomy": "Loomy",
 }
 
 
@@ -1210,16 +1215,16 @@ def _mm_api(path, method="GET", body=None):
         return json.loads(r.read().decode("utf-8", "replace"))
 
 
-def _mm_record(ok, message):
-    _append_rec(
-        MM_STATE_FILE,
-        {
-            "ts": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "ok": bool(ok),
-            "message": message,
-        },
-        30,
-    )
+def _mm_record(ok, message, panel=None):
+    rec = {
+        "ts": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "ok": bool(ok),
+        "message": message,
+    }
+    # claim 响应里的 data.panel 是最新的权威签到面板；/signin/status 有缓存滞后
+    if panel:
+        rec["panel"] = panel
+    _append_rec(MM_STATE_FILE, rec, 30)
 
 
 def _mm_read_last():
@@ -1234,12 +1239,24 @@ def _mm_read_last():
 
 
 def _mm_panel():
-    """拉取签到面板，解析成结构化数据。"""
+    """拉取签到面板，解析成结构化数据。
+
+    /signin/status 有缓存滞后：刚 claim 成功后仍可能返回 status=2（可领）。
+    claim 响应内附的 data.panel 才是即时权威状态，因此同日领取成功后优先采用它。
+    """
     d = _mm_api("/signin/status")
     br = d.get("base_resp") or {}
     if br.get("status_code") != 0:
         raise RuntimeError("MiniMax: %s" % (br.get("status_msg") or "status 获取失败"))
     days = (d.get("data") or {}).get("days") or []
+    lr = _mm_read_last()
+    if lr and lr.get("ok") and lr.get("panel"):
+        date_now = datetime.datetime.now().strftime("%Y-%m-%d")
+        cpanel = lr["panel"]
+        cdays = (cpanel.get("days") if isinstance(cpanel, dict) else cpanel) or []
+        ctoday = next((x for x in cdays if x.get("is_today")), None)
+        if str(lr.get("ts", "")).startswith(date_now) and ctoday and ctoday.get("status") == 3:
+            days = cdays
     today = next((x for x in days if x.get("is_today")), None)
     claimed_today = bool(today and today.get("status") == 3)
     claimable_today = bool(today and today.get("status") == 2)
@@ -1311,9 +1328,9 @@ def run_mm_checkin():
     data = d.get("data") or {}
     result = data.get("claim_result")
     if result == 1:
-        _mm_record(True, "签到成功！今日 +%s 积分" % data.get("points"))
+        _mm_record(True, "签到成功！今日 +%s 积分" % data.get("points"), data.get("panel"))
     elif result == 2:
-        _mm_record(True, "今天已经签到过了")
+        _mm_record(True, "今天已经签到过了", data.get("panel"))
     else:
         raise RuntimeError("MiniMax 领取失败：claim_result=%s" % result)
     return get_mm_card()
@@ -5052,6 +5069,194 @@ def run_coze_checkin():
     return get_coze_card()
 
 
+# ============================= Loomy（讯飞 loomy.xunfei.cn）每日签到 =============================
+# 接口逆向自 Loomy 网页/桌面端（每日签到 +5000 积分，业务日按 UTC+8 16:00Z 切换）：
+#   GET  /api/workspace/auth/points-summary       查询 {permanent, daily, dailyCheckIn:{status,amount,businessDate,resetsAt}}
+#   POST /api/workspace/points/daily-check-in     {"businessDate":"YYYY-MM-DD"} 签到（当日已签则幂等返回 claimed）
+# 鉴权 = Cookie（loomy_web_session 等，由本机 loomy_capture.js 登录后推送）+ X-Loomy-Client: loomy-desktop/2.0.2。
+# 信封 {success, data, code?, error?}；success:true 成功。dailyCheckIn.status=claimed 即当日已签。
+# 凭据短效（约 14 天一轮），失效时 points-summary 返回非 200 → 走 needs_auth 卡片，提示本机重登。
+LOOMY_COOKIE_FILE = os.path.join(BASE_DIR, "loomy_cookie.txt")
+LOOMY_STATE_FILE = os.path.join(BASE_DIR, "loomy_last_run.json")
+LOOMY_BASE = "https://loomy.xunfei.cn"
+_LOOMY_CACHE = {"ts": 0, "data": None}
+
+
+def _loomy_cookie():
+    """现读 Cookie：换凭据后不必重启服务（与 Coze / Trae 同口径）。"""
+    env = os.environ.get("LOOMY_COOKIE", "").strip()
+    if env:
+        return env
+    try:
+        with open(LOOMY_COOKIE_FILE, "r", encoding="utf-8") as _f:
+            return _f.read().strip()
+    except Exception:
+        return ""
+
+
+def _loomy_headers(with_body=False):
+    h = {
+        "Accept": "application/json",
+        "Cookie": _loomy_cookie(),
+        "X-Loomy-Client": "loomy-desktop/2.0.2",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Referer": LOOMY_BASE + "/points",
+        "Origin": LOOMY_BASE,
+    }
+    if with_body:
+        h["Content-Type"] = "application/json"
+    return h
+
+
+def _loomy_api(path, body=None):
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(
+        LOOMY_BASE + path, data=data, headers=_loomy_headers(body is not None),
+        method=("POST" if body is not None else "GET"))
+    with urllib.request.urlopen(req, timeout=20, context=_SSL_CTX) as r:
+        d = json.loads(r.read().decode("utf-8", "replace"))
+    if not isinstance(d, dict) or not d.get("success"):
+        code = (d or {}).get("code")
+        msg = (d or {}).get("error") or (d or {}).get("msg") or path
+        if str(code) in ("UNAUTHORIZED", "LOGIN_REQUIRED", "401"):
+            raise RuntimeError("Loomy 登录态已失效：请重新导出 loomy_cookie.txt")
+        raise RuntimeError("Loomy 接口返回异常：%s（code=%s）" % (msg, code))
+    return d.get("data") or {}
+
+
+def _loomy_bizdate():
+    """签到接口的 businessDate：业务日按 UTC+8 当天（resetsAt=16:00Z = 北京次日 00:00）。"""
+    return (datetime.datetime.utcnow() + datetime.timedelta(hours=8)).strftime("%Y-%m-%d")
+
+
+def _loomy_live(force=False):
+    """查询真实积分 + 今日签到状态；成功缓存 300 秒，失败返回 ok:False 且不缓存。"""
+    now = time.time()
+    if not force and _LOOMY_CACHE["data"] is not None and now - _LOOMY_CACHE["ts"] < 300:
+        return _LOOMY_CACHE["data"]
+    out = {"ok": False, "error": None, "permanent": None, "daily": None,
+           "status": None, "amount": None, "business_date": None,
+           "reset_hint": None, "checked": False}
+    try:
+        d = _loomy_api("/api/workspace/auth/points-summary")
+        ci = d.get("dailyCheckIn") or {}
+        out["permanent"] = d.get("permanent")
+        out["daily"] = d.get("daily")
+        out["status"] = ci.get("status")
+        out["amount"] = ci.get("amount")
+        out["business_date"] = ci.get("businessDate")
+        out["checked"] = (ci.get("status") == "claimed")
+        rs = ci.get("resetsAt")
+        if rs:
+            try:
+                dt = datetime.datetime.fromisoformat(str(rs).replace("Z", "+00:00"))
+                dt8 = dt.astimezone(datetime.timezone(datetime.timedelta(hours=8)))
+                out["reset_hint"] = "次日 %s 重置" % dt8.strftime("%H:%M")
+            except Exception:
+                pass
+        out["ok"] = True
+        _LOOMY_CACHE.update({"ts": now, "data": out})
+    except urllib.error.HTTPError as e:
+        out["error"] = "Loomy 查询失败（HTTP %s）" % e.code
+    except Exception as e:
+        out["error"] = "Loomy 查询失败：%s" % e
+    return out
+
+
+def get_loomy_card():
+    if not _loomy_cookie():
+        return {"name": "loomy", "title": "Loomy 每日签到", "brand": "#7C5CFC",
+                "brand2": "#4A90E2", "icon": "loomy", "checked": False, "needs_auth": True,
+                "auth_url": "https://loomy.xunfei.cn/points", "metric_label": "可用积分",
+                "metric_value": "—", "last_run": None,
+                "rows": [{"k": "说明",
+                          "v": "每日签到 +5000 积分（当日有效）；配置登录 Cookie 后显示真实余额"}],
+                "error": None}
+    lr = _read_json_last(LOOMY_STATE_FILE)
+    live = _loomy_live()
+    if not live.get("ok"):
+        return _auth_fail_card(
+            "loomy", "Loomy 每日签到", "#7C5CFC", "#4A90E2", "loomy",
+            RuntimeError(live.get("error") or "Loomy 查询失败"),
+            [("如何恢复", "在本机重新运行 loomy_capture.js 登录一次（短信验证后 Cookie 自动推送到服务器）")],
+        )
+    rows = []
+    daily, permanent = live.get("daily"), live.get("permanent")
+    if live.get("checked"):
+        amt = live.get("amount")
+        rows.append({"k": "今日签到", "v": "✅ 已签到 +%s 积分" % (amt if amt is not None else "5000")})
+    else:
+        rows.append({"k": "今日签到", "v": "⏳ 未签到，点「立即签到」领 5000 积分"})
+    if daily is not None:
+        rows.append({"k": "每日积分", "v": "%s（当日有效）" % daily})
+    if permanent is not None:
+        rows.append({"k": "永久积分", "v": str(permanent)})
+    if live.get("reset_hint"):
+        rows.append({"k": "重置时间", "v": live["reset_hint"]})
+    rows.append({"k": "登录态", "v": "✅ Cookie 有效（实时查询成功）"})
+    if lr:
+        rows.append({"k": "上次检查", "v": "%s %s" % (str(lr.get("ts"))[5:16], "✅" if lr.get("ok") else "⚠️")})
+    return {"name": "loomy", "title": "Loomy 每日签到", "brand": "#7C5CFC",
+            "brand2": "#4A90E2", "icon": "loomy", "checked": bool(live.get("checked")),
+            "metric_label": "可用积分", "metric_value": (daily if daily is not None else "—"),
+            "credit": {"balance": (str(daily) if daily is not None else None),
+                       "unit": "积分", "expiring": None},
+            "today_credit": (live.get("amount") if live.get("checked") else None),
+            "last_run": lr, "rows": rows, "error": None,
+            "auto_note": "每日签到 +5000 积分（当日有效，次日 00:00 重置）"}
+
+
+def _loomy_record_daily(ok, msg):
+    """每天落一条真实记录（同日重复签到 → 更新而非追加）。"""
+    today = datetime.datetime.now().strftime("%Y-%m-%d")
+    rec = {"ts": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+           "date": today, "ok": bool(ok), "msg": msg}
+    try:
+        hist = []
+        try:
+            with open(LOOMY_STATE_FILE, "r", encoding="utf-8") as _f:
+                hist = json.load(_f)
+            if not isinstance(hist, list):
+                hist = []
+        except Exception:
+            hist = []
+        if hist and hist[-1].get("date") == today:
+            hist[-1] = rec
+        else:
+            hist.append(rec)
+        with open(LOOMY_STATE_FILE, "w", encoding="utf-8") as _f:
+            json.dump(hist[-30:], _f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    return rec
+
+
+def run_loomy_checkin():
+    if not _loomy_cookie():
+        raise RuntimeError("未配置 Loomy 会话 Cookie（loomy_cookie.txt）")
+    try:
+        d = _loomy_api("/api/workspace/points/daily-check-in",
+                       body={"businessDate": _loomy_bizdate()})
+        ci = d.get("dailyCheckIn") or {}
+        status = ci.get("status")
+        amount = ci.get("amount")
+        _LOOMY_CACHE["ts"] = 0      # 签到后令卡片重新查询真实余额
+        if status == "claimed":
+            _loomy_record_daily(True, "今日已签到（幂等，+%s 积分）" % (amount if amount is not None else "5000"))
+        else:
+            _loomy_record_daily(True, "本次签到成功 +%s 积分（status=%s）" % (amount if amount is not None else "?", status))
+    except urllib.error.HTTPError as e:
+        _loomy_record_daily(False, "签到失败（HTTP %s）" % e.code)
+        raise RuntimeError("Loomy 签到失败（HTTP %s）：请检查登录态" % e.code)
+    except Exception as e:
+        _loomy_record_daily(False, "签到失败：%s" % e)
+        raise
+    return get_loomy_card()
+
+
 # ===================== 豆包 (Doubao) 每日签到 / 每日任务 =====================
 # 逆向自豆包 Web 前端（https://www.doubao.com/pc/agent-explore）的 UgCampaignApiService：
 #   DailyCheckIn         POST /alice/ug/campaign/landing/checkin   {scene, biz_params}
@@ -5491,6 +5696,7 @@ ADAPTERS = {
     "trae": get_trae_card,
     "huawei": get_hw_card,
     "coze": get_coze_card,
+    "loomy": get_loomy_card,
 }
 
 # 卡片分组标签（与上面顺序一致）：auto = 全自动；其余 = 需偶尔维护凭据
@@ -5512,7 +5718,7 @@ ADAPTERS = {
 # 暂从自动签到列表移除，避免每天空跑、误报「未签到」和无意义推送。
 # 卡片仍展示余额/到期，只读接口不受影响。官方恢复活动后把 "qoder" 加回下面元组。
 AUTO_PLATFORMS = ("workbuddy", "qianfan", "doubao", "minimax",  # "qoder",
-                  "linkai", "lingxi", "trae", "coze", "huawei")
+                  "linkai", "lingxi", "trae", "coze", "huawei", "loomy")
 # 【2026-11-19 暂停】官方下掉签到活动的平台：卡片保留只读展示（余额/到期），
 # 但不计入「已签 x/y、平台数、需维护、可用积分、今日已得」等概览统计，避免永远差一个、误报待维护。
 # Qoder 恢复活动后：把这里清空 + 把 "qoder" 加回 AUTO_PLATFORMS 和 run_daily_all.order 即可。
@@ -5689,6 +5895,16 @@ def get_detail(name):
             "signin": {"history": history, "checked": bool(_coze_cookie()),
                        "note": "每日登录自动发 60 积分（2026-11 单位改造：旧 1500 活动分 ÷ 25），并自动跟 Agent 聊一次点亮「连续活跃」（官网规则：每天聊一次才点亮，光领积分不算活跃）"},
             "consumption": {"note": "活动积分发放当日 23:59:59 过期；自动聊天约耗 1~2 积分（本就当天过期）点亮活跃日，连续活跃满 7/14/30 天另有 80/200/400 积分（连续相伴任务）"},
+        }
+
+    if name == "loomy":
+        history = _load_json_records(LOOMY_STATE_FILE, 30)
+        live = _loomy_live()
+        return {
+            "ok": True, "name": name, "title": "Loomy 每日签到",
+            "signin": {"history": history, "checked": bool(live.get("checked")),
+                       "note": "每日签到 +5000 积分（当日有效）；业务日按 UTC+8 计算，次日 00:00 重置"},
+            "consumption": {"note": "每日积分当日有效、次日 00:00 清零；永久积分长期保留。登录态由本机 loomy_capture.js 登录后推送，约 14 天一轮需重登"},
         }
 
     if name == "huawei":
@@ -5914,6 +6130,7 @@ OFFICIAL_SITES = {
     "huawei":    ("https://devcloud.cn-north-4.huaweicloud.com/", "华为云 DevCloud"),
     "trae":      ("https://www.trae.cn/events/code-fission/J237PUTE7HES?utm_source=copy_link&utm_medium=code_fission", "Trae 官网"),
     "coze":      ("https://www.coze.cn/", "扣子 Coze 官网"),
+    "loomy":     ("https://loomy.xunfei.cn/points", "Loomy 官网"),
 }
 
 
@@ -6084,6 +6301,31 @@ def _cred_trae_expiry():
     return None, None
 
 
+def _cred_loomy_expiry():
+    """Loomy：从 loomy_cookie.json 取登录关键 cookie 的 expires。
+
+    真正决定登录态的是 loomy_web_session（HttpOnly 会话 cookie）；其余为统计/主题
+    cookie，寿命与登录态无关。取 session 本身的 expires 作为到期时间。
+    """
+    raw = _cred_read_text(os.path.join(BASE_DIR, "loomy_cookie.json"))
+    if not raw:
+        return None, None
+    try:
+        arr = json.loads(raw)
+    except Exception:
+        return None, None
+    if not isinstance(arr, list):
+        return None, None
+    for c in arr:
+        if not isinstance(c, dict):
+            continue
+        if str(c.get("name", "")).lower() == "loomy_web_session":
+            ts = _cred_parse_ts(c.get("expires"))
+            if ts:
+                return ts, "Cookie loomy_web_session"
+    return None, None
+
+
 def _cred_doubao_expiry():
     """豆包：签名器上传的完整 cookie 数组里带 expires（登录后约 30 天）。
 
@@ -6193,6 +6435,8 @@ def cred_expiry(name):
                 ts = None
         if ts is None and name == "trae":
             ts, basis = _cred_trae_expiry()
+        if ts is None and name == "loomy":
+            ts, basis = _cred_loomy_expiry()
         if ts is None and name == "doubao":
             ts, basis = _cred_doubao_expiry()
         if ts is None:
@@ -6382,6 +6626,8 @@ def run_checkin_for(name):
         return run_trae_checkin()
     if name == "coze":
         return run_coze_checkin()
+    if name == "loomy":
+        return run_loomy_checkin()
     if name == "doubao":
         return run_doubao_checkin()
     if name == "lingxi":
@@ -6911,6 +7157,7 @@ function iconFor(it){
   if(it.icon==="huawei") return ICON_HW;
   if(it.icon==="qd") return ICON_QD;
   if(it.icon==="coze") return '<img class="cilogo" src="data:image/png;base64,__COZE_LOGO_B64__">';
+  if(it.icon==="loomy") return '<div style="font-size:20px">🦜</div>';
   if(it.icon==="doubao") return ICON_DOUBAO;
   if(it.icon==="growth") return ICON_GROWTH;
   if(it.icon==="daily") return ICON_DAILY;
@@ -9448,7 +9695,7 @@ class Handler(BaseHTTPRequestHandler):
                         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                         # 这些脚本支持 --once：网页一键模式采到有效 cookie 就写盘并自动退出
                         # qoder_login/huawei_login 本身即一次性，传 --once 兼容其退出逻辑
-                        once_names = ("trae", "doubao", "qoder", "huawei", "coze")
+                        once_names = ("trae", "doubao", "qoder", "huawei", "coze", "loomy")
                         args = [node, launcher] + (["--once"] if name in once_names else [])
                         # 脚本输出落日志（此前直接丢弃，脚本一崩浏览器秒关且无从排查）
                         try:
@@ -9687,6 +9934,7 @@ def run_daily_all(scope=None):
         ("lingxi", "WPS 灵犀"),
         ("trae", "Trae Work"),
         ("coze", "Coze 扣子"),
+        ("loomy", "Loomy"),
         ("doubao", "豆包"),
         ("huawei", "华为码道"),
     ]
