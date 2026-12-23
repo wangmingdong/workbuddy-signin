@@ -9,11 +9,13 @@
 import datetime
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+LOCK_PORT = 18799
 SYNC_PY = os.path.join(BASE, "wb_token_sync.py")
 STATE_FILE = os.path.join(BASE, "token_sync_state.json")
 LOG_FILE = os.path.join(BASE, "wb_token_keeper.log")
@@ -103,6 +105,13 @@ def do_sync(reason):
 
 
 def main():
+    # 单实例锁：避免自启 + 手动重复拉起多个守护进程
+    lock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        lock.bind(("127.0.0.1", LOCK_PORT))
+        lock.listen(1)
+    except OSError:
+        return
     log("=== WbTokenKeeper 启动 (poll=%ss, force=%ss) ===" % (POLL_SEC, FORCE_SEC))
     state = load_state()
     last_force = 0.0

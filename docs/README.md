@@ -530,6 +530,13 @@ python wb_token_sync.py --print    # 附带打印令牌片段，排障用
 - **落盘后不需要重启服务**：`_session()` 每次调用现读盘，没有内存缓存，下一次签到就用新令牌。
   （对照：豆包的 cookie 因为服务端有内存缓存，才需要热加载 + 重启路径。）
 
+**会话轮转 ⇒ 必须常驻守护（`wb_token_keeper.py`）**：WorkBuddy 客户端每十几分钟（以及每次重启/重新登录时）会换一个新会话并**立刻吊销旧令牌**，
+所以服务器上的 `token.info` 只要没跟上就 401（卡片「需更新凭据」+ `HTTP Error 401`）。
+`wb_token_keeper.py` 每 45s 轮询本机会话文件 mtime，一变就解密并推 112；另有 30 分钟兜底强制同步；带 127.0.0.1:18799 单实例锁。
+自启走**当前用户启动文件夹**（免管理员、免 UAC）：`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\WbTokenKeeper.vbs`
+→ 调 `start_wb_keeper.bat` → `pythonw wb_token_keeper.py`（与 `QoderKeeper.vbs` / `DoubaoSigner.vbs` 同一套写法）。
+`install_wb_token_keeper.bat` 那套计划任务（`WbTokenKeeper`）需要管理员 UAC，仅作备份手段；排障先看 `wb_token_keeper.log` 最后几行。
+
 ### 2. 设置每天自动跑（本机，一次设置长期有效）
 推荐：双击 `install.bat`（写好开机自启），然后进设置页填「每日签到时间」并保存——调度在 `web_server.py` 进程内，不用再配 Windows 任务计划。
 旧方式（仍可用）：管理员 PowerShell 跑 `.\setup_task.ps1`，每天 09:10 由系统任务计划触发 `run_checkin.bat`，结果写在 `checkin.log`。
