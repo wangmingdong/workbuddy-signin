@@ -33,6 +33,8 @@ const CWD        = __dirname;
 // 网页「一键更新」会带 --once：采到有效 cookie 就写盘并退出（黑窗口自动关）
 // 手动双击 .bat 不带此参数：保持常驻守护（老用法不变）
 const ONCE       = process.argv.includes('--once');
+// --fresh：清掉旧会话 cookie，强制弹出登录页以换取新的 14 天 X-Cloudide-Session
+const FRESH      = process.argv.includes('--fresh');
 
 // 只收 trae.cn 相关域（含 .trae.cn / work.trae.cn / api.trae.cn）
 const isTrae = (d) => (d || '').endsWith('trae.cn') || (d || '').includes('.trae.cn');
@@ -77,6 +79,12 @@ function deploy() {
     args: ['--no-first-run', '--no-default-browser-check', '--disable-blink-features=AutomationControlled'],
   });
   const page = ctx.pages()[0] || await ctx.newPage();
+
+  if (FRESH) {
+    await ctx.clearCookies({ name: 'X-Cloudide-Session' });
+    await ctx.clearCookies({ name: 'sessionid' });
+    console.log('[fresh] 已清除旧会话 cookie，请重新登录 work.trae.cn');
+  }
 
   // 启动立即导一次（万一已登录）
   const first = await exportCookies(ctx);

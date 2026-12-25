@@ -271,11 +271,14 @@ WB_ACCESS_KEY=你的口令 docker compose up -d
 | 豆包 | 🌐 弹 Edge 登录 | 采集脚本 `doubao_capture.js --once`，带 `sessionid` 门槛 |
 | WPS 灵犀 | 🌐 弹 Edge 登录 | `lx_capture.js` |
 | Trae | 🌐 弹 Edge 登录 | `trae_capture.js --once`，带 `sessionid` 门槛 |
+| Link AI | 🌐 弹 Edge 登录 | `linkai_capture.js`，从 `console/account` 页面/localStorage 抓 `sub` 一致且未过期的 JWT，写 `linkai_token.txt` 并调 `push_linkai_token.py` 推 112 |
 | Qoder | 🌐 弹 Edge 登录 | `qoder_login.js`（exe 内嵌 playwright + 系统 Edge，**不依赖 python**；采到即写 `qoder_cookie.txt` 并自动退出） |
 | 华为码道 | 🌐 弹 Edge 登录 | `huawei_login.js`，写 `hw_cookie.txt` |
 | Coze 扣子 | 🌐 弹 Edge 登录 | `coze_capture.js --once`，验证积分接口返回 `code=0` 才写 `coze_cookie.txt`，并调 `push_coze_cookie.py` 推 112（无 ECS .env 时自动跳过） |
 
 一键脚本共同约定：**没登录成功绝不写盘**（不会拿空 cookie 骗过前端刷新）；采到有效凭据写盘后**窗口自动关闭**，页面自动检测刷新，无需手动复制。
+
+> 💡 **服务器部署（只读网页）怎么续期**：页顶预警不是假警报，需在**本机**双击 `refresh_trae.bat`（弹 Edge 重登 work.trae.cn，清旧 `X-Cloudide-Session` 换新的 14 天会话）或 `refresh_linkai.bat`（弹 Edge 登录 link-ai.tech/console/account 自动抓新 API Token）；两者采到后都会先备份服务器旧凭据再推送 112，**无需重启服务**，页顶预警条下一次刷新即消失。若 Link AI 页面自动抓取失败，可手动复制控制台 API Token 覆盖本机 `linkai_token.txt` 后执行 `D:/Dev/python.exe push_linkai_token.py`。
 
 > ⚠️ **华为的两个坑（已修，写下来防止再踩）**：
 > 1. **「cookie 存在」≠「已登录」**——打开登录页时华为就会发一个**未激活的预登录 `J_SESSION_ID`**，只看 cookie 会在用户还没扫码时就误判成功、提前关窗。可靠判据是**页面 URL 回到码道主页**（`huaweicloud.com/chat/` 且不含 login/auth）。
