@@ -6517,6 +6517,23 @@ def _decorate_cred_expiry(items):
             name = it.get("name")
             info = cred_expiry(name)
             if not info:
+                # 灵犀这类平台的 Cookie 是纯 name=val 串，解析不出到期时间；
+                # 但卡片本身可能已判定凭据失效（badge 含「凭据/待更新/失效」，
+                # 如 2026-12-28 灵犀「已签到·凭据待更新」）。此时不能让页顶
+                # 预警条沉默——凭据文件里没有效期 ≠ 凭据没问题，据卡面状态合成一条。
+                badge = str(it.get("badge") or "")
+                if any(k in badge for k in ("凭据", "待更新", "失效")):
+                    it["cred_expiry"] = {"days": -1, "d": 0, "at": "", "basis": "card-state",
+                                         "level": "expired", "label": "登录态已失效"}
+                    if isinstance(it.get("rows"), list):
+                        it["rows"].append({"k": "凭据有效期", "v": "🔴 登录态已失效（Cookie 过期，以卡面提示为准）"})
+                    alerts.append({
+                        "name": name,
+                        "title": it.get("title") or name,
+                        "level": "expired",
+                        "label": "登录态已失效（Cookie 过期）",
+                        "days": -1,
+                    })
                 continue
             it["cred_expiry"] = info
             rows = it.get("rows")
