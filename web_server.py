@@ -6876,6 +6876,11 @@ button.cta.ghost .spin{width:12px;height:12px;margin-right:5px;border-color:rgba
 .card:hover{box-shadow:0 2px 4px rgba(15,23,42,.04),0 22px 40px -26px rgba(15,23,42,.85);transform:translateY(-1px);}
 .card-err{margin-top:12px;padding:10px 12px;border-radius:11px;font-size:12.5px;line-height:1.55;
   color:#912018;background:rgba(240,68,56,.07);border:1px solid rgba(240,68,56,.16);}
+/* 「今天已签但凭据失效」的醒目警示块：提到卡面，不埋在明细折叠行里 */
+.card-warn{margin:10px 0 4px;padding:10px 12px;border-radius:11px;font-size:12.5px;line-height:1.6;
+  color:#8a4b00;background:rgba(247,144,9,.11);border:1px solid rgba(247,144,9,.42);}
+.card-warn .cw-line{margin:0;}
+.card-warn .cw-dim{margin-top:6px;font-size:11.5px;color:#a16207;opacity:.85;}
 .hw-cookie-input{width:100%;min-height:104px;box-sizing:border-box;margin-top:4px;padding:11px 12px;border-radius:11px;
   border:1px solid var(--line);background:#fbfdfd;color:var(--ink);font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   resize:vertical;overflow-wrap:anywhere;word-break:break-all;}
@@ -7405,7 +7410,16 @@ function cardHTML(it){
   else if(it.badge) badge = '<span class="badge todo">'+esc(it.badge)+'</span>';
   else if(needsAuth) badge = '<span class="badge todo">未配置</span>';
   else badge = '<span class="badge todo">今天还没签</span>';
-  var rows = rowsHTML(it.rows||[]);
+  // 「已签到但凭据失效」：把待办/失败原因提成卡面醒目警示块，不再埋进明细折叠行
+  var warnRowsArr = (it.checked && it.badge && /凭据|待更新|过期/.test(it.badge))
+    ? (it.rows||[]).filter(function(r){ return /⚠️|待办|查询失败原因/.test(String(r.k||'')); })
+    : [];
+  var warn = warnRowsArr.length
+    ? '<div class="card-warn">'+warnRowsArr.map(function(r){
+        return '<div class="cw-line'+(/查询失败原因/.test(String(r.k||''))?' cw-dim':'')+'"><b>'+esc(r.k)+'</b> '+esc(r.v)+'</div>';
+      }).join('')+'</div>'
+    : '';
+  var rows = rowsHTML((it.rows||[]).filter(function(r){ return warnRowsArr.indexOf(r) < 0; }));
   var last = it.last_run ? fmtLast(it.last_run) : "暂无记录";
   var lastTs = (it.last_run && it.last_run.ts) ? String(it.last_run.ts).slice(5,16) : "";
   var btn;
@@ -7455,6 +7469,7 @@ function cardHTML(it){
         '<div class="metric"><span class="mlabel">'+esc(it.metric_label)+'</span><br><span class="mval">'+esc(it.metric_value)+'</span></div>'+
         msubHTML(it) +
         creditHTML(it) +
+        warn +
         '<div class="rows">'+rows+'</div>'+
         (it.checked ? '' : '<div class="last">上次签到：'+last+'</div>')+
         '<div class="card-acts">'+btn + credBtn + entries + err +'</div>'+
