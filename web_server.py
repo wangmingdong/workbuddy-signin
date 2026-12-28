@@ -2202,7 +2202,17 @@ def run_lx_checkin():
     if not _lx_cookie():
         raise RuntimeError("未配置灵犀登录 Cookie（lx_cookie.txt 或 LX_COOKIE）")
     today = datetime.date.today().isoformat()
-    d = _lx_api("/daily_check_in/claim?date=%s" % today, method="POST", body={})
+    try:
+        d = _lx_api("/daily_check_in/claim?date=%s" % today, method="POST", body={})
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            # Cookie 过期：别甩裸报错，直接给恢复路径（与本卡 badge/.card-warn 口径一致）
+            raise RuntimeError(
+                "灵犀登录 Cookie 已失效（HTTP 401）：今天若已自动签到过则积分已到账；"
+                "想恢复自动签到，请在本机双击 refresh_lingxi.bat，"
+                "在弹出的 Edge 窗口登录 lingxi.wps.cn，脚本会自动推送新 Cookie 到服务器"
+            )
+        raise
     data = d.get("data") or {}
     reward = data.get("reward_amount") or 100
     total = data.get("total_claimed_credits")
