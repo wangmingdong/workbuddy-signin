@@ -554,6 +554,11 @@ python wb_token_sync.py --print    # 附带打印令牌片段，排障用
   bat 黑框一闪即退是正常现象（它只负责把无窗口守护丢到后台）。
 > ⚠️ AI 沙箱里启动的后台进程会随会话结束被回收，**不会常驻**。首次启用请王大少本机双击一次 `start_wb_keeper.bat`（免管理员；确认 `wb_token_keeper.log` 末尾出现新的「=== WbTokenKeeper 启动」），或双击 `install_wb_token_keeper.bat` 通过 UAC 注册计划任务；此后每次开机/登录启动文件夹里的 VBS 会自动拉起。
 
+**Q：每天签到会自动先对话一次吗？为什么 12-26 还是没签上？**
+- 会。`do_checkin()` / `wb_growth.run_daily()` 在调 `/daily-checkin` 前都会先发一条 `deepseek-v4-flash`「你好」（2026-10-12 起内置）。
+- **2026-12-26 踩坑**：`wb_growth.chat_completion()` 把 HTTP 401/超时**当作 `(status, body)` 返回而不抛异常**，旧版 `_pre_checkin_chat()` 只用 `try/except` 包着、没检查返回值，于是前置对话失败被静默吞掉；随后 `/daily-checkin` 即使返回 200，官方也因「当天无对话」不记签到，但本地历史仍写成「签到成功」，实际要用补签卡。
+- **现已修**：`_pre_checkin_chat()` 显式检查 `status == 200`，失败自动换 `glm-5.2` 兜底并打印 `[WorkBuddy] 前置对话失败` 到 journal；`do_checkin()` 与 `run_daily()` 在签到接口成功后均以状态接口复核 `checked` / `today_checked_in`，不通过就记失败并报错，杜绝假成功。
+
 ### 2. 设置每天自动跑（本机，一次设置长期有效）
 推荐：双击 `install.bat`（写好开机自启），然后进设置页填「每日签到时间」并保存——调度在 `web_server.py` 进程内，不用再配 Windows 任务计划。
 旧方式（仍可用）：管理员 PowerShell 跑 `.\setup_task.ps1`，每天 09:10 由系统任务计划触发 `run_checkin.bat`，结果写在 `checkin.log`。

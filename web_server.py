@@ -1089,13 +1089,29 @@ def get_status():
 
 def _pre_checkin_chat(sess):
     """签到前置：补一条简单对话（你好），满足 WorkBuddy「当天完成对话才能签到」的硬性要求。
-    官方服务端校验当天存在对话记录，否则 daily-checkin 不记录（签到空白/连登断开）。
-    对话失败不阻断后续签到尝试（尽力而为）。"""
-    try:
-        if wb_growth is not None:
-            wb_growth.chat_completion(sess, "deepseek-v4-flash", "你好")
-    except Exception:
-        pass
+    官方服务端校验当天存在对话记录，否则 daily-checkin 即使回 200 也不会记签到。
+
+    ⚠️ chat_completion() 把 HTTP 错误当成 (status, body) 返回而不抛异常，
+    所以必须显式检查 status==200；否则 401/模型故障会被 try/except 静默吞掉，
+    造成「历史写签到成功、官方却空白」的假成功（2026-12-26 实际踩过）。
+    失败不阻断后续签到尝试（用户可能已在客户端对话过），但会落日志便于排障。
+    """
+    if wb_growth is None:
+        print("[WorkBuddy] 前置对话跳过：wb_growth 模块未加载", flush=True)
+        return False
+    last = "未知错误"
+    for model in ("deepseek-v4-flash", "glm-5.2"):
+        try:
+            status, body = wb_growth.chat_completion(sess, model, "你好", timeout=30)
+            if status == 200:
+                print("[WorkBuddy] 前置对话成功 model=%s" % model, flush=True)
+                return True
+            last = "model=%s http=%s %s" % (model, status, str(body)[:120])
+        except Exception as e:
+            last = "model=%s %s: %s" % (model, type(e).__name__, e)
+        time.sleep(1)
+    print("[WorkBuddy] 前置对话失败（可能导致今日签到不记录）: %s" % last, flush=True)
+    return False
 
 
 def do_checkin():
@@ -1127,6 +1143,13 @@ def do_checkin():
             gain = (resp.get("data") or {}).get("today_credit", st.get("daily"))
             msg = ("签到成功！今日 +%s 积分" % gain) if gain else "签到成功！"
         new_st = get_status()
+        # 官方「当天有对话才记签到」：接口回 200 也可能未真正落账，必须以状态接口复核，
+        # 杜绝历史显示「签到成功」而卡片仍是未签的假成功。
+        if not new_st.get("checked"):
+            fail_msg = "签到未生效：官方未记录今日签到（前置对话可能失败）"
+            print("[WorkBuddy] %s" % fail_msg, flush=True)
+            _record_state(False, fail_msg, new_st, "web")
+            raise RuntimeError(fail_msg)
         _record_state(True, msg, new_st, "web")
         return {"already": already, "message": msg, "status": new_st}
     _record_state(False, "签到被拒绝", st, "web")

@@ -716,13 +716,26 @@ def run_daily(sess):
         if ci.get("today_checked_in"):
             add("checkin", True, "今日已签到", skipped=True)
         else:
-            # 前置：官方要求「当天完成一次对话」才算签到，先补发一条极简对话
-            try:
-                chat_completion(sess, "deepseek-v4-flash", "你好")
-            except Exception:
-                pass
+            # 前置：官方要求「当天完成一次对话」才算签到；chat_completion 出错时
+            # 返回 (status, body) 而不抛异常，必须检查 status==200 并多模型兜底。
+            chat_ok = False
+            for model in ("deepseek-v4-flash", "glm-5.2"):
+                try:
+                    cs, cb = chat_completion(sess, model, "你好", timeout=30)
+                    if cs == 200:
+                        chat_ok = True
+                        break
+                except Exception:
+                    pass
+            if not chat_ok:
+                print("[WorkBuddy] 前置对话失败，今日签到可能不被官方记录", flush=True)
             s, b = do_daily_checkin(sess)
-            add("checkin", s == 200, "签到成功" if s == 200 else "签到失败 http=%s %s" % (s, _brief(b)))
+            # 接口 200 也可能因当天无对话而未落账，以状态接口复核
+            ci2 = checkin_status(sess) if s == 200 else {}
+            ok = s == 200 and bool(ci2.get("today_checked_in"))
+            add("checkin", ok, "签到成功" if ok else
+                ("签到未生效（前置对话失败或当天无对话）" if s == 200 else
+                 "签到失败 http=%s %s" % (s, _brief(b))))
     except Exception as e:
         add("checkin", False, repr(e))
 
