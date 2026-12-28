@@ -7398,7 +7398,10 @@ function cardHTML(it){
   }
   var needsAuth = it.needs_auth;
   var badge;
-  if(it.checked) badge = '<span class="badge done">今天已签到 ✅</span>';
+  // 已签到但凭据失效时（如灵犀 tasks 接口 401），优先显示橙色警示角标，
+  // 避免「今天已签到 ✅」绿标盖掉「已签到·凭据待更新」，误导用户以为明天也没事。
+  if(it.checked && it.badge && /凭据|待更新|过期/.test(it.badge)) badge = '<span class="badge todo">'+esc(it.badge)+'</span>';
+  else if(it.checked) badge = '<span class="badge done">今天已签到 ✅</span>';
   else if(it.badge) badge = '<span class="badge todo">'+esc(it.badge)+'</span>';
   else if(needsAuth) badge = '<span class="badge todo">未配置</span>';
   else badge = '<span class="badge todo">今天还没签</span>';
