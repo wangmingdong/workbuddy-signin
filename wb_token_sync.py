@@ -152,6 +152,8 @@ REMOTE_PORT = int(os.environ.get("ECS_PORT", "22") or 22)
 REMOTE_USER = os.environ.get("ECS_USER", "root")
 REMOTE_PASS = os.environ.get("ECS_PASS", "")
 REMOTE_TOKEN = os.environ.get("WB_REMOTE_TOKEN_PATH", "/opt/wb-checkin/token.info")
+# SSH 密钥优先（2026-12-28 起 112 启用 ASUSbook.pem 公钥登录；密码仅作兜底）
+REMOTE_KEY = os.environ.get("ECS_KEY") or os.path.join(os.path.expanduser("~"), ".ssh", "ASUSbook.pem")
 # HTTP 兜底通道：SFTP 不通时直接 POST 给服务器（走 nginx 的 /checkin/）
 REMOTE_HTTP = os.environ.get("WB_REMOTE_HTTP", "")
 REMOTE_ACCESS_KEY = os.environ.get("ACCESS_KEY", "")
@@ -277,7 +279,8 @@ def upload(path):
 def _upload_sftp(path):
     # 凭据已改为环境变量注入，缺失时要给出可操作的提示，而不是让 paramiko
     # 去连一台空主机名再抛一个难懂的错误。
-    if not REMOTE_HOST or not REMOTE_PASS:
+    has_key = bool(REMOTE_KEY and os.path.isfile(REMOTE_KEY))
+    if not REMOTE_HOST or (not REMOTE_PASS and not has_key):
         miss = " / ".join(
             n for n, v in (("ECS_HOST", REMOTE_HOST), ("ECS_PASS", REMOTE_PASS)) if not v
         )
@@ -287,20 +290,31 @@ def _upload_sftp(path):
         import paramiko
     except Exception as e:
         return False, "未安装 paramiko: %s" % e
-    try:
-        c = paramiko.SSHClient()
-        c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        c.connect(
-            REMOTE_HOST,
-            port=REMOTE_PORT,
-            username=REMOTE_USER,
-            password=REMOTE_PASS,
-            look_for_keys=False,
-            allow_agent=False,
-            timeout=25,
-        )
-    except Exception as e:
-        return False, "SSH 连接 %s 失败: %s" % (REMOTE_HOST, e)
+    c = paramiko.SSHClient()
+    c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    conn_err = None
+    # 优先密钥登录：显式按 RSAKey 加载，避免 paramiko 先试 Ed25519Key 报
+    # 「encountered RSA key, expected OPENSSH key」；密钥失败再回退密码。
+    for pkey, password in ([(paramiko.RSAKey.from_private_key_file(REMOTE_KEY), None)] if has_key else []) + [(None, REMOTE_PASS)]:
+        if pkey is None and not password:
+            continue
+        try:
+            c.connect(
+                REMOTE_HOST,
+                port=REMOTE_PORT,
+                username=REMOTE_USER,
+                pkey=pkey,
+                password=password,
+                look_for_keys=False,
+                allow_agent=False,
+                timeout=25,
+            )
+            conn_err = None
+            break
+        except Exception as e:
+            conn_err = e
+    if conn_err is not None:
+        return False, "SSH 连接 %s 失败: %s" % (REMOTE_HOST, conn_err)
     try:
         sftp = c.open_sftp()
         sftp.put(path, REMOTE_TOKEN)
