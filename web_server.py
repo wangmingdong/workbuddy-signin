@@ -1115,45 +1115,56 @@ def _pre_checkin_chat(sess):
 
 
 def do_checkin():
-    sess = _session()
-    st = get_status()
-    if st["checked"]:
-        _record_state(True, "今天已经签到过了", st, "web")
-        return {
-            "already": True,
-            "message": "今天已经签到过了，无需重复操作",
-            "status": st,
-        }
+    # 会话轮转撞上签到瞬间的兜底：客户端可能在本轮签到途中换钥匙并立刻吊销旧令牌，
+    # 导致前置对话成功但 /daily-checkin 401（2026-12-30 08:46 实际踩过）。
+    # 等本机守护把新令牌推上来（轮询 45s + 同步约 3s）后现读盘重试，最多 2 次。
+    for attempt in range(3):
+        sess = _session()
+        st = get_status()
+        if st["checked"]:
+            _record_state(True, "今天已经签到过了", st, "web")
+            return {
+                "already": True,
+                "message": "今天已经签到过了，无需重复操作",
+                "status": st,
+            }
 
-    # 前置：WorkBuddy 要求「当天完成一次对话」才算签到，先补发一条极简对话，
-    # 避免 daily-checkin 因「当天无对话」被服务端拒绝（签到空白/连登断的根因）。
-    _pre_checkin_chat(sess)
+        # 前置：WorkBuddy 要求「当天完成一次对话」才算签到，先补发一条极简对话，
+        # 避免 daily-checkin 因「当天无对话」被服务端拒绝（签到空白/连登断的根因）。
+        _pre_checkin_chat(sess)
 
-    s, b = call(_base(sess), "/daily-checkin", sess, {})
-    try:
-        resp = json.loads(b)
-    except Exception:
-        resp = {}
-    code = resp.get("code")
-    if code in (0, 10001):
-        already = code == 10001
-        if already:
-            msg = "今天已经签到过了，无需重复操作"
-        else:
-            gain = (resp.get("data") or {}).get("today_credit", st.get("daily"))
-            msg = ("签到成功！今日 +%s 积分" % gain) if gain else "签到成功！"
-        new_st = get_status()
-        # 官方「当天有对话才记签到」：接口回 200 也可能未真正落账，必须以状态接口复核，
-        # 杜绝历史显示「签到成功」而卡片仍是未签的假成功。
-        if not new_st.get("checked"):
-            fail_msg = "签到未生效：官方未记录今日签到（前置对话可能失败）"
-            print("[WorkBuddy] %s" % fail_msg, flush=True)
-            _record_state(False, fail_msg, new_st, "web")
-            raise RuntimeError(fail_msg)
-        _record_state(True, msg, new_st, "web")
-        return {"already": already, "message": msg, "status": new_st}
-    _record_state(False, "签到被拒绝", st, "web")
-    raise RuntimeError("签到被拒绝：code=%s msg=%s" % (code, resp.get("msg")))
+        try:
+            s, b = call(_base(sess), "/daily-checkin", sess, {})
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and attempt < 2:
+                print("[WorkBuddy] 签到遇到 401（会话可能刚轮转），等待 50s 后重读令牌重试 (%d/2)" % (attempt + 1), flush=True)
+                time.sleep(50)
+                continue
+            raise
+        try:
+            resp = json.loads(b)
+        except Exception:
+            resp = {}
+        code = resp.get("code")
+        if code in (0, 10001):
+            already = code == 10001
+            if already:
+                msg = "今天已经签到过了，无需重复操作"
+            else:
+                gain = (resp.get("data") or {}).get("today_credit", st.get("daily"))
+                msg = ("签到成功！今日 +%s 积分" % gain) if gain else "签到成功！"
+            new_st = get_status()
+            # 官方「当天有对话才记签到」：接口回 200 也可能未真正落账，必须以状态接口复核，
+            # 杜绝历史显示「签到成功」而卡片仍是未签的假成功。
+            if not new_st.get("checked"):
+                fail_msg = "签到未生效：官方未记录今日签到（前置对话可能失败）"
+                print("[WorkBuddy] %s" % fail_msg, flush=True)
+                _record_state(False, fail_msg, new_st, "web")
+                raise RuntimeError(fail_msg)
+            _record_state(True, msg, new_st, "web")
+            return {"already": already, "message": msg, "status": new_st}
+        _record_state(False, "签到被拒绝", st, "web")
+        raise RuntimeError("签到被拒绝：code=%s msg=%s" % (code, resp.get("msg")))
 
 
 # ============================ MiniMax Code 签到适配器 ============================
