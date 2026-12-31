@@ -16,7 +16,7 @@ const { chromium } = require('./runtime_env').loadPlaywright();
 const fs = require('fs');
 const path = require('path');
 
-const PROFILE = path.join(__dirname, 'minimax_profile');
+const PROFILE = path.join(__dirname, 'profiles', 'minimax_profile');
 const TOKEN_FILE = path.join(__dirname, 'mm_web_token.json');
 const TARGET = 'https://agent.minimax.cn/';
 const ONCE = process.argv.includes('--once');

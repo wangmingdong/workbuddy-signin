@@ -41,7 +41,7 @@ const RELAY_KEY = (function () {
   }
 })();
 
-const PROFILE    = path.join(__dirname, 'doubao_profile');
+const PROFILE    = path.join(__dirname, 'profiles', 'doubao_profile');
 const COOKIE_TXT = path.join(__dirname, 'doubao_cookie.txt');
 const PORT       = 8791;
 // 签到必须走豆包电脑版客户端（需带 --remote-debugging-port=9222 启动，已写入 HKCU Run）：

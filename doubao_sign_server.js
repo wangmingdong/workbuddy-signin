@@ -34,7 +34,7 @@ const COOKIE_FILE   = process.env.DOUBAO_SERVER_COOKIE_FILE
 const LOG           = process.env.DOUBAO_SIGN_LOG
   || path.join(__dirname, 'doubao_sign_server.log');
 const USER_DATA     = process.env.DOUBAO_SERVER_USERDATA
-  || path.join(__dirname, 'doubao_server_profile');
+  || path.join(__dirname, 'profiles', 'doubao_server_profile');
 
 function dlog(s) {
   try { fs.appendFileSync(LOG, '[' + new Date().toISOString() + '] ' + s + '\n'); } catch (e) {}

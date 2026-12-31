@@ -130,6 +130,37 @@ STATE_FILE = os.environ.get("WB_STATE_FILE", os.path.join(BASE_DIR, "last_run.js
 # 当天的随机签到计划（落盘后重启不重抽，保证一天只触发一次）
 SCHEDULE_PLAN_FILE = os.environ.get("WB_SCHEDULE_PLAN", os.path.join(BASE_DIR, "schedule_plan.json"))
 
+# ===================== WorkBuddy「本机执行」模式（2026-12-31） =====================
+# 官方风控把「服务器机房 IP 持令牌调接口」判为风险行为：直接吊销会话，并把用户电脑上的
+# WorkBuddy 客户端踢回登录页（弹「该账号存在风险行为…请重新登录」）。
+# 因此 WB_LOCAL_MODE=1 时，服务器**不再用 token.info 调任何 WorkBuddy 接口**：
+#   - 签到 / 派猫猫旅行 改由本机 wb_local_checkin.py 执行（与客户端同机同 IP），
+#     结果快照写 wb_local_status.json 并 POST 到 /api/wb/upload-status
+#   - 卡片 / 详情 / 页顶统计只读快照；成长中心等入口改为提示「请在电脑端操作」
+WB_LOCAL_MODE = os.environ.get("WB_LOCAL_MODE", "").strip() == "1"
+WB_LOCAL_SNAPSHOT = os.path.join(BASE_DIR, "wb_local_status.json")
+
+
+def _wb_snapshot():
+    """读本机上报的 WorkBuddy 状态快照（读不到返回 None）。绝不抛异常。"""
+    try:
+        with open(WB_LOCAL_SNAPSHOT, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
+def _wb_snapshot_today(snap):
+    return bool(snap and str(snap.get("date") or "") == datetime.date.today().isoformat())
+
+
+WB_LOCAL_BLOCK_MSG = (
+    "WorkBuddy 自动签到已暂停（2026-12-31）：任何脚本/服务器代打卡都会被官方风控判定为"
+    "「账号存在风险行为」并把电脑端客户端强制登出，因此不再自动执行。"
+    "请直接在电脑端 WorkBuddy 客户端内手动签到、领积分。"
+)
+
 # ============================ 千帆签到适配器配置 ============================
 # 千帆签到接口基址。本服务在服务端直接调用它的 API（带 token，避开浏览器跨域），不搬动千帆代码。
 # 自部署时通过环境变量 QF_BASE_URL 指定你自己的千帆服务地址；留空（默认）则跳过千帆平台（卡片显示「未配置」），
@@ -4285,55 +4316,87 @@ def _auth_fail_card(name, title, brand, brand2, icon, err, steps):
     }
 
 
+def _wb_card_from_status(st):
+    """把 WorkBuddy 状态 dict 渲染成卡片（本机执行模式的快照与常规实时查询共用）。"""
+    lr = read_last_run()
+    rows = [
+        {
+            "k": "今日已得",
+            "v": ("+%s 分" % st["today"]) if st.get("today") is not None else "--",
+        },
+        {
+            # 资源包总量含本周期已消耗，仅作参考（官方客户端「可用积分」用的是本期口径）
+            "k": "资源包总量",
+            "v": ("%s 分" % st["total_remain"])
+            if st.get("total_remain") is not None
+            else "--",
+        },
+        {
+            "k": "连续签到",
+            "v": ("%s 天" % st["streak"]) if st.get("streak") is not None else "--",
+        },
+    ]
+    exp = st.get("expiring") or {}
+    expiring = None
+    if exp.get("next"):
+        expiring = {
+            "amount": exp["next"].get("amount"),
+            "date": exp["next"].get("date"),
+            "d7": exp.get("d7"),
+            "d30": exp.get("d30"),
+        }
+    rows.append({"k": "活动截止", "v": st.get("end_time") or "--"})
+    return {
+        "name": "workbuddy",
+        "title": "WorkBuddy加油站",
+        "brand": "#00C29A",
+        "brand2": "#00C885",
+        "icon": "wb",
+        "checked": bool(st.get("checked")),
+        "metric_label": "累计积分",
+        "metric_value": st.get("total"),
+        "credit": {"balance": (str(st["remaining"]) if st.get("remaining") is not None else None), "unit": "积分", "expiring": expiring},
+        # 卡面摘要：昨日用量（官方「积分消耗明细」真实消耗）。None 表示暂未取到 → 前端整行不渲染
+        "usage_yesterday": st.get("usage"),
+        # 概览条用：今日签到已得积分（None = 该平台没有此口径，概览条会跳过）
+        "today_credit": st.get("today"),
+        "last_run": lr,
+        "rows": rows,
+        "error": None,
+    }
+
+
 def get_wb_card():
-    try:
-        st = get_status()
-        lr = read_last_run()
-        rows = [
-            {
-                "k": "今日已得",
-                "v": ("+%s 分" % st["today"]) if st.get("today") is not None else "--",
-            },
-            {
-                # 资源包总量含本周期已消耗，仅作参考（官方客户端「可用积分」用的是本期口径）
-                "k": "资源包总量",
-                "v": ("%s 分" % st["total_remain"])
-                if st.get("total_remain") is not None
-                else "--",
-            },
-            {
-                "k": "连续签到",
-                "v": ("%s 天" % st["streak"]) if st.get("streak") is not None else "--",
-            },
-        ]
-        exp = st.get("expiring") or {}
-        expiring = None
-        if exp.get("next"):
-            expiring = {
-                "amount": exp["next"].get("amount"),
-                "date": exp["next"].get("date"),
-                "d7": exp.get("d7"),
-                "d30": exp.get("d30"),
-            }
-        rows.append({"k": "活动截止", "v": st.get("end_time") or "--"})
+    if WB_LOCAL_MODE:
+        snap = _wb_snapshot()
+        if _wb_snapshot_today(snap) and isinstance(snap.get("status"), dict):
+            try:
+                card = _wb_card_from_status(dict(snap["status"]))
+                card["rows"] = list(card.get("rows") or []) + [
+                    {"k": "执行方式", "v": "本机上报（%s）" % str(snap.get("ts") or "").strip()}
+                ]
+                return card
+            except Exception:
+                pass
         return {
             "name": "workbuddy",
             "title": "WorkBuddy加油站",
             "brand": "#00C29A",
             "brand2": "#00C885",
             "icon": "wb",
-            "checked": bool(st.get("checked")),
+            "checked": False,
             "metric_label": "累计积分",
-            "metric_value": st.get("total"),
-            "credit": {"balance": (str(st["remaining"]) if st.get("remaining") is not None else None), "unit": "积分", "expiring": expiring},
-            # 卡面摘要：昨日用量（官方「积分消耗明细」真实消耗）。None 表示暂未取到 → 前端整行不渲染
-            "usage_yesterday": st.get("usage"),
-            # 概览条用：今日签到已得积分（None = 该平台没有此口径，概览条会跳过）
-            "today_credit": st.get("today"),
-            "last_run": lr,
-            "rows": rows,
+            "metric_value": "--",
+            "last_run": read_last_run(),
+            "rows": [
+                {"k": "状态", "v": "自动签到已暂停（代打卡会触发官方风控，导致客户端被强制登出）"},
+                {"k": "怎么签", "v": "请直接在电脑端 WorkBuddy 客户端内手动签到 / 领积分"},
+                {"k": "看积分", "v": "即将过期积分：客户端「加油站 → 积分明细」可查（网页端不再代查）"},
+            ],
             "error": None,
         }
+    try:
+        return _wb_card_from_status(get_status())
     except Exception as e:
         return _auth_fail_card(
             "workbuddy", "WorkBuddy加油站", "#00C29A", "#00C885", "wb", e,
@@ -4710,6 +4773,13 @@ def get_travel_card():
     if wb_travel is None:
         base["error"] = "旅行模块未加载（wb_travel.py 缺失）"
         return base
+    if WB_LOCAL_MODE:
+        snap = _wb_snapshot() or {}
+        tv = snap.get("travel") if _wb_snapshot_today(snap) else None
+        if isinstance(tv, dict) and tv:
+            return tv
+        base["rows"] = [{"k": "说明", "v": "自动巡检已暂停（代打卡会触发官方风控），请在电脑端 WorkBuddy 客户端内操作"}]
+        return base
     sess = _load_session_safe()
     if not sess or not sess.get("access_token"):
         base["needs_auth"] = True
@@ -4722,6 +4792,9 @@ def get_travel_card():
 def run_travel_background(prefer_loc=None):
     """后台执行一轮旅行巡检（depart/claim 状态机），避免长连接被 nginx 超时打断。"""
     global _TRAVEL_RUN
+    if WB_LOCAL_MODE:
+        _TRAVEL_RUN["error"] = WB_LOCAL_BLOCK_MSG
+        return
     _TRAVEL_RUN["running"] = True
     _TRAVEL_RUN["error"] = None
     try:
@@ -4748,6 +4821,9 @@ def _travel_poll_loop():
     策略：起来先巡检一轮；若读到 state=traveling 且知道 arrive_at，就精确睡到
     「到达后 1 分钟」再巡检（而不是死等固定 30 分钟），其余情况最多等 30 分钟。
     服务端 data.state 是权威状态机，巡检天然幂等。"""
+    if WB_LOCAL_MODE:
+        # 本机执行模式：本线程若继续每 30 分钟用令牌调接口，等于自己触发风控 → 直接不跑
+        return
     default_wait = 30 * 60
     while True:
         wait = default_wait
@@ -5793,7 +5869,13 @@ def _load_json_records(path, limit=30):
 def get_detail(name):
     """返回某个平台的详细数据（签到历史 + 消耗/余额详情）。"""
     if name == "workbuddy":
-        st = get_status()
+        if WB_LOCAL_MODE:
+            snap = _wb_snapshot()
+            if not (_wb_snapshot_today(snap) and isinstance(snap.get("status"), dict)):
+                raise RuntimeError("本机尚未上报今日 WorkBuddy 状态（电脑开机后守护会自动执行并上报）")
+            st = dict(snap["status"])
+        else:
+            st = get_status()
         history = _load_json_records(os.path.join(BASE_DIR, "last_run.json"), 30)
         return {
             "ok": True,
@@ -6052,6 +6134,12 @@ def get_growth_card():
                 "metric_label": "已完成任务", "metric_value": "--", "rows": [],
                 "error": "成长中心模块未加载（wb_growth.py 缺失）"}
     sess = _load_session_safe()
+    if WB_LOCAL_MODE:
+        return {"name": "growth", "title": "WorkBuddy 成长中心", "brand": "#7C5CFF",
+                "brand2": "#9D7BFF", "icon": "growth", "growth": True, "checked": False,
+                "metric_label": "已完成任务", "metric_value": "--",
+                "rows": [{"k": "说明", "v": WB_LOCAL_BLOCK_MSG}],
+                "error": None}
     if not sess or not sess.get("access_token"):
         return {"name": "growth", "title": "WorkBuddy 成长中心", "brand": "#7C5CFF",
                 "brand2": "#9D7BFF", "icon": "growth", "growth": True, "checked": False,
@@ -6065,6 +6153,9 @@ def get_growth_card():
 def run_growth_background():
     """后台执行一键完成任务，避免长连接被 nginx 代理超时打断。"""
     global _GROWTH_RUN
+    if WB_LOCAL_MODE:
+        _GROWTH_RUN["error"] = WB_LOCAL_BLOCK_MSG
+        return
     _GROWTH_RUN["running"] = True
     _GROWTH_RUN["error"] = None
     try:
@@ -6092,6 +6183,9 @@ def get_daily_card():
     if wb_growth is None:
         base["error"] = "成长中心模块未加载（wb_growth.py 缺失）"
         return base
+    if WB_LOCAL_MODE:
+        base["rows"] = [{"k": "说明", "v": WB_LOCAL_BLOCK_MSG}]
+        return base
     sess = _load_session_safe()
     if not sess or not sess.get("access_token"):
         base["error"] = "未找到本地会话 token（服务器需 WB_TOKEN_FILE 指向明文 token.info）"
@@ -6104,6 +6198,9 @@ def get_daily_card():
 def run_daily_background():
     """后台执行「一键做完每日任务」，避免长连接被 nginx 代理超时打断。"""
     global _DAILY_RUN
+    if WB_LOCAL_MODE:
+        _DAILY_RUN["error"] = WB_LOCAL_BLOCK_MSG
+        return
     _DAILY_RUN["running"] = True
     _DAILY_RUN["error"] = None
     try:
@@ -6670,6 +6767,8 @@ def get_center():
 def run_checkin_for(name):
     """执行某个平台的签到，返回该平台最新卡片（已含本次结果）。"""
     if name == "workbuddy":
+        if WB_LOCAL_MODE:
+            raise RuntimeError(WB_LOCAL_BLOCK_MSG)
         do_checkin()  # 会写 last_run；失败抛异常
         return get_wb_card()
     if name == "qianfan":
@@ -9256,7 +9355,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(401, {"ok": False, "error": "需要访问口令", "needKey": True})
                 return
             try:
-                r = get_status()
+                if WB_LOCAL_MODE:
+                    snap = _wb_snapshot()
+                    if not (_wb_snapshot_today(snap) and isinstance(snap.get("status"), dict)):
+                        self._json(200, {"ok": False, "local_mode": True,
+                                         "error": "本机尚未上报今日 WorkBuddy 状态（电脑开机后守护会自动执行）",
+                                         "last_run": read_last_run()})
+                        return
+                    r = dict(snap.get("status") or {})
+                else:
+                    r = get_status()
                 r["ok"] = True
                 r["last_run"] = read_last_run()
                 r["server_time"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -9428,6 +9536,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(401, {"ok": False, "error": "需要访问口令", "needKey": True})
                 return
             try:
+                if WB_LOCAL_MODE:
+                    raise RuntimeError(WB_LOCAL_BLOCK_MSG)
                 r = do_checkin()
                 r["ok"] = True
                 r["last_run"] = read_last_run()
@@ -9638,6 +9748,41 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json(200, {"ok": False, "error": str(e)})
             return
+        if u.path == "/api/wb/upload-status":
+            # 本机执行模式（WB_LOCAL_MODE=1）下，WorkBuddy 签到/旅行由电脑端
+            # wb_local_checkin.py 执行（与客户端同机同 IP，不触发官方风控），
+            # 结果快照 POST 到这里落盘为 wb_local_status.json；服务器只读快照展示。
+            q = parse_qs(u.query)
+            if not self._key_ok(q):
+                self._json(401, {"ok": False, "error": "需要访问口令", "needKey": True})
+                return
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > 512 * 1024:
+                    self._json(200, {"ok": False, "error": "请求体为空或过大"})
+                    return
+                d = json.loads(self.rfile.read(n).decode("utf-8"))
+                if not isinstance(d, dict) or not isinstance(d.get("status"), dict):
+                    self._json(200, {"ok": False, "error": "快照格式不对（缺 status）"})
+                    return
+                tmp = WB_LOCAL_SNAPSHOT + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(d, f, ensure_ascii=False, indent=1)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, WB_LOCAL_SNAPSHOT)
+                try:
+                    st = d.get("status") or {}
+                    _record_state(bool(st.get("checked")), str(d.get("message") or ""), st, "local")
+                except Exception:
+                    pass
+                print("[wb-local] 已接收本机上报 date=%s checked=%s" % (
+                    d.get("date"), bool((d.get("status") or {}).get("checked"))), flush=True)
+                self._json(200, {"ok": True, "date": d.get("date"),
+                                 "checked": bool((d.get("status") or {}).get("checked"))})
+            except Exception as e:
+                self._json(200, {"ok": False, "error": str(e)})
+            return
         if u.path == "/api/growth/claim":
             q = parse_qs(u.query)
             if not self._key_ok(q):
@@ -9650,6 +9795,9 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if wb_growth is None:
                     self._json(200, {"ok": False, "error": "成长中心模块未加载"})
+                    return
+                if WB_LOCAL_MODE:
+                    self._json(200, {"ok": False, "error": WB_LOCAL_BLOCK_MSG})
                     return
                 sess = _load_session_safe()
                 if not sess or not sess.get("access_token"):
@@ -9852,6 +10000,9 @@ class Handler(BaseHTTPRequestHandler):
                 if wb_travel is None:
                     self._json(200, {"ok": False, "error": "旅行模块未加载"})
                     return
+                if WB_LOCAL_MODE:
+                    self._json(200, {"ok": False, "error": WB_LOCAL_BLOCK_MSG})
+                    return
                 if _TRAVEL_RUN["running"]:
                     self._json(200, {"ok": True, "started": True, "running": True})
                     return
@@ -9869,6 +10020,9 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if wb_travel is None:
                     self._json(200, {"ok": False, "error": "旅行模块未加载"})
+                    return
+                if WB_LOCAL_MODE:
+                    self._json(200, {"ok": False, "error": WB_LOCAL_BLOCK_MSG})
                     return
                 sess = _load_session_safe()
                 if not sess or not sess.get("access_token"):
@@ -10027,6 +10181,9 @@ def run_daily_all(scope=None):
     for key, label in order:
         if not platform_enabled(key):
             print("[%s] 已在设置中停用，跳过" % label)
+            continue
+        if WB_LOCAL_MODE and key in ("workbuddy", "travel"):
+            print("[%s] 本机执行模式：由电脑端 wb_local_checkin.py 执行并上报，服务器跳过" % label)
             continue
         if key == "qianfan":
             qf_ran = True

@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
-const PROFILE = path.join(__dirname, 'coze_profile');
+const PROFILE = path.join(__dirname, 'profiles', 'coze_profile');
 const COOKIE_TXT = path.join(__dirname, 'coze_cookie.txt');
 const COOKIE_JSON = path.join(__dirname, 'coze_cookie.json');
 const PUSH_SCRIPT = path.join(__dirname, 'push_coze_cookie.py');

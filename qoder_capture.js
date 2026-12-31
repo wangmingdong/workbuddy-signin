@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
-const PROFILE = path.join(__dirname, 'qoder_profile');
+const PROFILE = path.join(__dirname, 'profiles', 'qoder_profile');
 const COOKIE_TXT = path.join(__dirname, 'qoder_cookie.txt');
 const COOKIE_JSON = path.join(__dirname, 'qoder_cookie.json');
 const TARGET = 'https://qoder.com/account/usage?client=qoder&sourceType=IDE';

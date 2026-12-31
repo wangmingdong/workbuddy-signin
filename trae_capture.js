@@ -23,7 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
-const PROFILE    = path.join(__dirname, 'trae_profile');
+const PROFILE    = path.join(__dirname, 'profiles', 'trae_profile');
 const COOKIE_TXT = path.join(__dirname, 'trae_cookie.txt');
 const COOKIE_JSON= path.join(__dirname, 'trae_cookie.json');
 const TRIGGER    = path.join(__dirname, 'trae_deploy.trigger');

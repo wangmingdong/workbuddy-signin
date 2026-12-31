@@ -10,7 +10,7 @@ const { chromium } = require('./runtime_env').loadPlaywright();
 const fs = require('fs');
 const path = require('path');
 
-const PROFILE    = path.join(__dirname, 'qoder_login_profile');
+const PROFILE    = path.join(__dirname, 'profiles', 'qoder_login_profile');
 const COOKIE_TXT = path.join(__dirname, 'qoder_cookie.txt');
 const TARGET     = 'https://qoder.com/account/usage?client=qoder&sourceType=IDE';
 const API        = 'https://qoder.com/api/v2/me/usages/big_model_credits';

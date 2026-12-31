@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
-const PROFILE = path.join(__dirname, 'linkai_profile');
+const PROFILE = path.join(__dirname, 'profiles', 'linkai_profile');
 const TOKEN_FILE = path.join(__dirname, 'linkai_token.txt');
 const TARGET = 'https://link-ai.tech/console/account';
 const LOCAL_PY = 'D:/Dev/python.exe';

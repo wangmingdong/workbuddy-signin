@@ -11,7 +11,7 @@ const { chromium } = require('./runtime_env').loadPlaywright();
 const fs = require('fs');
 const path = require('path');
 
-const PROFILE    = path.join(__dirname, 'hw_login_profile');
+const PROFILE    = path.join(__dirname, 'profiles', 'hw_login_profile');
 const COOKIE_TXT = path.join(__dirname, 'hw_cookie.txt');
 const TARGET     = 'https://devcloud.cn-north-4.huaweicloud.com/chat/home';
 const MAX_MS     = 6 * 60 * 1000;

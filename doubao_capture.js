@@ -24,7 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
-const PROFILE    = path.join(__dirname, 'doubao_profile');
+const PROFILE    = path.join(__dirname, 'profiles', 'doubao_profile');
 const COOKIE_TXT = path.join(__dirname, 'doubao_cookie.txt');
 const COOKIE_JSON= path.join(__dirname, 'doubao_cookie.json');
 const TRIGGER    = path.join(__dirname, 'doubao_deploy.trigger');
@@ -38,26 +38,68 @@ const ONCE       = process.argv.includes('--once');
 // 只收 doubao.com 相关域（含 .doubao.com / www.doubao.com / doubao.com）
 const isDoubao = (d) => (d || '').endsWith('doubao.com') || (d || '').includes('.doubao.com');
 
-function exportCookies(ctx) {
-  return ctx.cookies().then(async (all) => {
-    const db = all.filter((c) => isDoubao(c.domain));
-    const names = db.map((c) => c.name);
-    // 关键：sessionid 是签到必需，没拿到就绝不写盘。
-    // 否则网页轮询会把"空写入"误判成登录成功，导致要点第二次才更新。
-    const hasSid = names.includes('sessionid');
-    if (!hasSid) {
+// 豆包「电脑版专属」活动接口：只有拿当前 sessionid 真能过这个接口(code=0)，才算登录态有效。
+// ⚠️ 不能只看 cookie 里有没有 sessionid 这个 key —— 失效旧会话、第三方 hook_ cookie
+// 也会带同名 key。2026-12-19 踩坑：--once 遇 profile 残留旧会话秒退，把好 cookie 写坏。
+const DOUBAO_QP = 'version_code=20800&language=zh&device_platform=pc&doubao_device_platform=pc'
+  + '&aid=497858&real_aid=497858&pkg_type=release_version'
+  + '&samantha_web=0&web_platform=pc&runtime=pc';
+const DOUBAO_SCENE = 'pc_incentive_task_mvp_v3';
+
+async function validateSession(cookieHeader) {
+  try {
+    const res = await fetch('https://www.doubao.com/alice/ug/campaign/landing/get?' + DOUBAO_QP, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+          + '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0',
+        'sec-ch-ua': '"Not-A.Brand";v="99", "Chromium";v="124"',
+        'sec-ch-ua-mobile': '?0',
+        'sec-ch-ua-platform': '"Windows"',
+        'Sec-Fetch-Site': 'same-origin',
+        'Sec-Fetch-Mode': 'cors',
+        'Sec-Fetch-Dest': 'empty',
+        'Referer': 'https://www.doubao.com/pc/agent-explore',
+        'Origin': 'https://www.doubao.com',
+        'x-requested-with': 'XMLHttpRequest',
+        'Cookie': cookieHeader,
+      },
+      body: JSON.stringify({ scene: DOUBAO_SCENE }),
+    });
+    const j = await res.json();
+    return !!(j && j.code === 0);
+  } catch (e) {
+    console.log('[validate] 校验请求失败:', e.message);
+    return false;
+  }
+}
+
+async function exportCookies(ctx) {
+  try {
+    const all = await ctx.cookies();
+    // 排除 hook_ 等第三方注入 cookie，只留豆包官方域的会话 cookie
+    const db = all.filter((c) => isDoubao(c.domain) && !/^hook_/i.test(c.name));
+    const sid = db.find((c) => c.name === 'sessionid');
+    if (!sid) {
       console.log('[cookies] ⏳ 尚未拿到 sessionid，跳过写盘，等待登录…');
       return 0;
     }
     const header = db.map((c) => `${c.name}=${c.value}`).join('; ');
+    // 关键：必须过豆包接口校验才写盘。旧会话/假 sessionid 一律不写，保护现有好 cookie。
+    const valid = await validateSession(header);
+    if (!valid) {
+      console.log('[cookies] ⏳ sessionid 未通过豆包接口校验（旧会话或未登录），跳过写盘…');
+      return 0;
+    }
     fs.writeFileSync(COOKIE_JSON, JSON.stringify(db, null, 2));
     fs.writeFileSync(COOKIE_TXT, header);
-    console.log(`[cookies] ✅ doubao 有效 cookie 数量=${db.length}, 头串长度=${header.length}`);
+    console.log(`[cookies] ✅ 校验通过，豆包 cookie 数量=${db.length}, 头串长度=${header.length}`);
     return db.length;
-  }).catch((e) => {
+  } catch (e) {
     console.log('[cookies] 导出出错:', e.message);
     return 0;
-  });
+  }
 }
 
 function deploy() {

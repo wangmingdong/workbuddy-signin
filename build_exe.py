@@ -105,7 +105,7 @@ def main():
             dirnames[:] = []
             continue
         # profile 目录 = 浏览器登录态，绝不能分发
-        dirnames[:] = [d for d in dirnames if not d.endswith("_profile") and d != "cred_backup"]
+        dirnames[:] = [d for d in dirnames if not d.endswith("_profile") and d not in ("cred_backup", "profiles")]
         for f in filenames:
             low = f.lower()
             if any(k in low for k in ("cookie", "token", "credential", "session", ".env")):

@@ -34,6 +34,11 @@ hw_autopush.log
 hw_need_login.flag
 
 # 浏览器持久化 profile：内含登录态 Cookie，一旦入库等于把账号送出去
+# 2026-12-31 起统一归拢到 profiles/ 子目录（各 capture js 路径已同步）
+profiles/
+# Loomy 登录态（含 Cookie，禁止入库）；其采集脚本 loomy_capture.js 正常入库
+loomy_cookie.json
+loomy_cookie.txt
 hw_profile/
 trae_profile/
 hw_probe_profile/
